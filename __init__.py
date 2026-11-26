@@ -18,6 +18,7 @@ from aqt.qt import QTimer
 from .logger import log, log_error
 from .analyzer import get_analyzer
 from .config import get_config, set_value
+from .deck_utils import get_card_color_mode
 from .feedback_store import setup_db as _setup_feedback_db
 from .i18n import tr
 from .active_timer import get_active_timer
@@ -31,6 +32,10 @@ from .speed_focus import init_speed_focus, suspend_timers
 _session_paused    = False   # True after reviewer_will_end, until next card
 _session_end_time  = None    # Time when reviewer_will_end was called
 
+# Card color mode captured before Anki mutates card.queue on answer
+_last_shown_card_id   = None
+_last_shown_card_mode = "green"
+
 # Menu references (for dynamic updates)
 _fa_menu    = None   # QMenu
 _act_toggle = None   # QAction — checked state updated on toggle
@@ -42,6 +47,7 @@ _act_sfm_visual_toggle = None  # QAction — Animations (vignette rouge / orange
 # Hooks
 # ------------------------------------------------------------------
 def _on_question_shown(reviewer_or_card):
+    global _last_shown_card_id, _last_shown_card_mode
     try:
         card = None
         if hasattr(reviewer_or_card, "card") and reviewer_or_card.card is not None:
@@ -50,6 +56,10 @@ def _on_question_shown(reviewer_or_card):
             card = reviewer_or_card
         elif mw and hasattr(mw, "reviewer") and hasattr(mw.reviewer, "card"):
             card = mw.reviewer.card
+
+        if card is not None:
+            _last_shown_card_id = getattr(card, "id", None)
+            _last_shown_card_mode = get_card_color_mode(card)
 
         get_active_timer().on_card_shown(card)
     except Exception as e:
@@ -60,6 +70,13 @@ def _on_card_answered(reviewer, card, ease):
     global _session_paused, _session_end_time
     try:
         import time
+
+        cid = getattr(card, "id", None) if card is not None else None
+        card_mode = (
+            _last_shown_card_mode
+            if (cid is not None and cid == _last_shown_card_id)
+            else get_card_color_mode(card)
+        )
 
         timer = get_active_timer()
         active_time_sec, wall_time_sec = timer.on_card_answered(card)
@@ -116,7 +133,7 @@ def _on_card_answered(reviewer, card, ease):
             # Fresh start (no pause at all)
             _init_session(card)
 
-        triggered = analyzer.record(card, ease, time_taken_sec)
+        triggered = analyzer.record(card, ease, time_taken_sec, card_mode=card_mode)
 
         if triggered:
             QTimer.singleShot(400, _show_alert)
@@ -143,12 +160,14 @@ def _on_reviewer_will_end():
     Don't reset the session immediately — remember when the user left.
     If they come back within pause_tolerance_minutes, the session continues.
     """
-    global _session_paused, _session_end_time
+    global _session_paused, _session_end_time, _last_shown_card_id, _last_shown_card_mode
     import time
     try:
         get_active_timer().on_reviewer_will_end()
         if mw and hasattr(mw, "reviewer") and mw.reviewer:
             suspend_timers(mw.reviewer)
+        _last_shown_card_id   = None
+        _last_shown_card_mode = "green"
         _session_paused   = True
         _session_end_time = time.time()
         log("__init__: reviewer ended — session paused (waiting for tolerance check).")

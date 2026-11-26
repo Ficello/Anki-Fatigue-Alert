@@ -1,7 +1,7 @@
 """
 Settings dialog for Fatigue Alert addon.
-Provides clean, tabbed configuration of fatigue detection and Speed Focus parameters
-with automatic Anki Light/Dark theme integration.
+Provides clean, tabbed configuration of fatigue detection ("Général" and "Paramètres avancés")
+and Speed Focus parameters with distinct Red/Green card thresholds and automatic Light/Dark theme integration.
 """
 from aqt.qt import (
     QDialog, QVBoxLayout, QHBoxLayout, QGridLayout, QFormLayout,
@@ -43,6 +43,8 @@ def get_theme_colors(is_dark: bool) -> dict:
             "accent": "#89b4fa",
             "accent_hover": "#b4befe",
             "accent_text": "#11111b",
+            "green_label": "#86efac",
+            "red_label": "#fca5a5",
             "input_bg": "#181825",
             "input_text": "#ffffff",
             "btn_cancel_bg": "rgba(255, 255, 255, 0.06)",
@@ -66,6 +68,8 @@ def get_theme_colors(is_dark: bool) -> dict:
         "accent": "#2563eb",
         "accent_hover": "#1d4ed8",
         "accent_text": "#ffffff",
+        "green_label": "#15803d",
+        "red_label": "#b91c1c",
         "input_bg": "#ffffff",
         "input_text": "#0f172a",
         "btn_cancel_bg": "#f1f5f9",
@@ -83,8 +87,8 @@ class FatigueSettingsDialog(QDialog):
         super().__init__(parent)
         self.setObjectName("FatigueSettingsDialog")
         self.setWindowTitle(tr("settings_window_title"))
-        self.resize(780, 560)
-        self.setMinimumSize(700, 500)
+        self.resize(900, 740)
+        self.setMinimumSize(820, 680)
         self.setModal(True)
 
         cfg = get_config()
@@ -122,8 +126,8 @@ class FatigueSettingsDialog(QDialog):
 
         self.tabs = QTabWidget()
         self.tabs.setObjectName("settingsTabs")
-        self.tabs.addTab(self._build_fatigue_tab(cfg), tr("settings_section_detect").replace("&", "&&"))
-        self.tabs.addTab(self._build_sfm_tab(cfg), tr("sfm_section_title").replace("&", "&&"))
+        self.tabs.addTab(self._build_general_tab(cfg), tr("settings_tab_general").replace("&", "&&"))
+        self.tabs.addTab(self._build_advanced_tab(cfg), tr("settings_tab_advanced").replace("&", "&&"))
         content_layout.addWidget(self.tabs)
 
         root.addWidget(content_wrap, 1)
@@ -166,116 +170,83 @@ class FatigueSettingsDialog(QDialog):
     # ------------------------------------------------------------------
     # Tab Builders
     # ------------------------------------------------------------------
-    def _build_fatigue_tab(self, cfg: dict) -> QWidget:
+    def _build_general_tab(self, cfg: dict) -> QWidget:
         tab = QWidget()
         tab.setObjectName("tabPage")
         layout = QVBoxLayout(tab)
-        layout.setContentsMargins(14, 14, 14, 14)
+        layout.setContentsMargins(14, 12, 14, 12)
         layout.setSpacing(12)
 
-        # Master toggle bar
-        master_bar, master_row = self._create_master_bar()
+        unit_cards = tr("unit_cards")
+        unit_min = tr("unit_min")
+        unit_sec = tr("unit_seconds")
+        disabled_txt = tr("sfm_action_none")
+
+        # ── Card 1: Fatigue Enable + Frequency & Cooldown (single surface, divider-separated) ──
+        self.card_fatigue_general = QFrame()
+        self.card_fatigue_general.setObjectName("sectionCard")
+        self.card_fatigue_general.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+        fg_layout = QVBoxLayout(self.card_fatigue_general)
+        fg_layout.setContentsMargins(14, 12, 14, 12)
+        fg_layout.setSpacing(10)
+
         self.chk_enabled = QCheckBox(tr("settings_enable_checkbox"))
         self.chk_enabled.setChecked(cfg.get("enabled", True))
         self.chk_enabled.setFont(QFont("Segoe UI", 10, QFont.Weight.DemiBold))
         self.chk_enabled.toggled.connect(self._on_toggle_fatigue)
-        master_row.addWidget(self.chk_enabled)
-        master_row.addStretch()
-        layout.addWidget(master_bar)
+        fg_layout.addWidget(self.chk_enabled)
 
-        # 2-column grid for cards
-        grid = QGridLayout()
-        grid.setHorizontalSpacing(12)
-        grid.setVerticalSpacing(12)
-        grid.setColumnStretch(0, 1)
-        grid.setColumnStretch(1, 1)
+        divider = QFrame()
+        divider.setObjectName("cardDivider")
+        divider.setFrameShape(QFrame.Shape.HLine)
+        fg_layout.addWidget(divider)
 
-        unit_cards = tr("unit_cards")
-        unit_min = tr("unit_min")
+        cool_header = QVBoxLayout()
+        cool_header.setSpacing(2)
+        cool_title = QLabel(tr("settings_section_cooldown"))
+        cool_title.setFont(QFont("Segoe UI", 10, QFont.Weight.Bold))
+        cool_title.setObjectName("cardTitle")
+        cool_header.addWidget(cool_title)
+        cool_sub = QLabel(tr("settings_section_cooldown_sub"))
+        cool_sub.setWordWrap(True)
+        cool_sub.setObjectName("cardSub")
+        cool_header.addWidget(cool_sub)
+        fg_layout.addLayout(cool_header)
 
-        # Card 1: Detection
-        self.card_detect, form_detect = self._create_card(
-            tr("settings_section_detect"),
-            tr("settings_section_detect_sub"),
+        cool_grid = QGridLayout()
+        cool_grid.setHorizontalSpacing(18)
+        cool_grid.setVerticalSpacing(5)
+        cool_grid.setColumnStretch(0, 1)
+        cool_grid.setColumnStretch(1, 1)
+        cool_grid.setColumnStretch(2, 1)
+
+        self.spin_cooldown_min = self._make_spin(
+            1, 120, cfg.get("cooldown_minutes", 15), f" {unit_min}", tr("settings_tip_cooldown_min"), width=155
         )
-        self.spin_window = self._make_spin(3, 20, cfg.get("window_size", 5), f" {unit_cards}", tr("settings_tip_window"))
-        form_detect.addRow(tr("settings_lbl_window"), self.spin_window)
-
-        self.spin_baseline = self._make_spin(5, 50, cfg.get("baseline_cards", 10), f" {unit_cards}", tr("settings_tip_baseline"))
-        form_detect.addRow(tr("settings_lbl_baseline"), self.spin_baseline)
-
-        self.spin_min_cards = self._make_spin(5, 100, cfg.get("min_cards_before_alert", 15), f" {unit_cards}", tr("settings_tip_min_cards"))
-        form_detect.addRow(tr("settings_lbl_min_cards"), self.spin_min_cards)
-        grid.addWidget(self.card_detect, 0, 0)
-
-        # Card 2: Cooldown
-        self.card_cool, form_cool = self._create_card(
-            tr("settings_section_cooldown"),
-            tr("settings_section_cooldown_sub"),
+        self.spin_cooldown_cards = self._make_spin(
+            5, 200, cfg.get("cooldown_cards", 20), f" {unit_cards}", tr("settings_tip_cooldown_cards"), width=155
         )
-        self.spin_cooldown_min = self._make_spin(1, 120, cfg.get("cooldown_minutes", 15), f" {unit_min}", tr("settings_tip_cooldown_min"))
-        form_cool.addRow(tr("settings_lbl_cooldown_min"), self.spin_cooldown_min)
-
-        self.spin_cooldown_cards = self._make_spin(5, 200, cfg.get("cooldown_cards", 20), f" {unit_cards}", tr("settings_tip_cooldown_cards"))
-        form_cool.addRow(tr("settings_lbl_cooldown_cards"), self.spin_cooldown_cards)
-
-        self.spin_pause_tolerance = self._make_spin(1, 30, cfg.get("pause_tolerance_minutes", 2), f" {unit_min}", tr("settings_tip_pause_tol"))
-        form_cool.addRow(tr("settings_lbl_pause_tol"), self.spin_pause_tolerance)
-        grid.addWidget(self.card_cool, 0, 1)
-
-        # Card 3: Thresholds
-        self.card_thresh, form_thresh = self._create_card(
-            tr("settings_section_thresh"),
-            tr("settings_section_thresh_sub"),
+        self.spin_pause_tolerance = self._make_spin(
+            1, 30, cfg.get("pause_tolerance_minutes", 2), f" {unit_min}", tr("settings_tip_pause_tol"), width=155
         )
-        self.spin_time_ratio = QDoubleSpinBox()
-        self.spin_time_ratio.setRange(1.2, 5.0)
-        self.spin_time_ratio.setSingleStep(0.1)
-        self.spin_time_ratio.setDecimals(1)
-        self.spin_time_ratio.setValue(cfg.get("time_ratio_threshold", 1.8))
-        self.spin_time_ratio.setSuffix(f" {tr('unit_x_baseline')}")
-        self.spin_time_ratio.setToolTip(tr("settings_tip_time_ratio"))
-        self.spin_time_ratio.setFixedWidth(145)
-        form_thresh.addRow(tr("settings_lbl_time_ratio"), self.spin_time_ratio)
 
-        self.spin_error_rate = QDoubleSpinBox()
-        self.spin_error_rate.setRange(0.1, 1.0)
-        self.spin_error_rate.setSingleStep(0.05)
-        self.spin_error_rate.setDecimals(2)
-        self.spin_error_rate.setValue(cfg.get("error_rate_threshold", 0.60))
-        self.spin_error_rate.setToolTip(tr("settings_tip_error_rate"))
-        self.spin_error_rate.setFixedWidth(145)
-        self.spin_error_rate.valueChanged.connect(self._update_error_suffix)
-        self._update_error_suffix(self.spin_error_rate.value())
-        form_thresh.addRow(tr("settings_lbl_error_rate"), self.spin_error_rate)
-        grid.addWidget(self.card_thresh, 1, 0)
+        cool_items = [
+            (tr("settings_lbl_cooldown_min"), self.spin_cooldown_min),
+            (tr("settings_lbl_cooldown_cards"), self.spin_cooldown_cards),
+            (tr("settings_lbl_pause_tol"), self.spin_pause_tolerance),
+        ]
+        for col_idx, (lbl_text, spin_w) in enumerate(cool_items):
+            lbl = QLabel(lbl_text)
+            cool_grid.addWidget(lbl, 0, col_idx, Qt.AlignmentFlag.AlignLeft)
+            cool_grid.addWidget(spin_w, 1, col_idx, Qt.AlignmentFlag.AlignLeft)
 
-        # Card 4: Revlog Baseline
-        self.card_revlog, form_revlog = self._create_card(
-            tr("settings_section_revlog"),
-            tr("settings_section_revlog_sub"),
-        )
-        self.chk_use_revlog = QCheckBox(tr("settings_lbl_enable_revlog"))
-        self.chk_use_revlog.setChecked(cfg.get("use_revlog_baseline", True))
-        self.chk_use_revlog.toggled.connect(self._on_toggle_revlog)
-        form_revlog.addRow(self.chk_use_revlog)
+        fg_layout.addLayout(cool_grid)
+        layout.addWidget(self.card_fatigue_general)
 
-        self.spin_revlog_days = self._make_spin(1, 90, cfg.get("revlog_baseline_days", 14), f" {tr('unit_days')}", tr("settings_tip_revlog_days"))
-        form_revlog.addRow(tr("settings_lbl_revlog_days"), self.spin_revlog_days)
-        grid.addWidget(self.card_revlog, 1, 1)
+        # ── Speed Focus Master Toggle + Full Menus ──
+        sfm_section = QVBoxLayout()
+        sfm_section.setSpacing(10)
 
-        layout.addLayout(grid)
-        layout.addStretch()
-        return tab
-
-    def _build_sfm_tab(self, cfg: dict) -> QWidget:
-        tab = QWidget()
-        tab.setObjectName("tabPage")
-        layout = QVBoxLayout(tab)
-        layout.setContentsMargins(14, 14, 14, 14)
-        layout.setSpacing(12)
-
-        # Master toggle bar
         master_bar, master_row = self._create_master_bar()
         self.chk_sfm_enabled = QCheckBox(tr("sfm_lbl_enabled"))
         self.chk_sfm_enabled.setChecked(cfg.get("sfm_enabled", True))
@@ -284,37 +255,83 @@ class FatigueSettingsDialog(QDialog):
         self.chk_sfm_enabled.toggled.connect(self._on_toggle_sfm)
         master_row.addWidget(self.chk_sfm_enabled)
         master_row.addStretch()
-        layout.addWidget(master_bar)
+        sfm_section.addWidget(master_bar)
 
-        # 2-column grid
         grid = QGridLayout()
         grid.setHorizontalSpacing(12)
         grid.setVerticalSpacing(12)
-        grid.setColumnStretch(0, 1)
-        grid.setColumnStretch(1, 1)
+        grid.setColumnStretch(0, 3)
+        grid.setColumnStretch(1, 2)
 
-        unit_sec = tr("unit_seconds")
-        disabled_txt = tr("sfm_action_none")
-
-        # Left Card: Timers & Auto-action
-        self.card_sfm_timers, form_timers = self._create_card(
+        # Left Card: Speed Focus Timers & Red/Green columns
+        self.card_sfm_timers, timers_body = self._create_card_box(
             tr("sfm_section_title"),
             tr("sfm_section_sub"),
         )
+        self.chk_sfm_separate_red = QCheckBox(tr("sfm_lbl_separate_red"))
+        self.chk_sfm_separate_red.setChecked(cfg.get("sfm_separate_red_thresholds", True))
+        self.chk_sfm_separate_red.setToolTip(tr("sfm_tip_separate_red"))
+        self.chk_sfm_separate_red.toggled.connect(self._on_toggle_sfm_separate_red)
+        timers_body.addWidget(self.chk_sfm_separate_red)
+
+        sfm_grid = QGridLayout()
+        sfm_grid.setHorizontalSpacing(10)
+        sfm_grid.setVerticalSpacing(7)
+        sfm_grid.setColumnStretch(0, 1)
+
+        self.lbl_sfm_green_col = QLabel(tr("settings_col_green_short"))
+        self.lbl_sfm_green_col.setObjectName("colGreen")
+        self.lbl_sfm_green_col.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        sfm_grid.addWidget(self.lbl_sfm_green_col, 0, 1)
+
+        self.lbl_sfm_red_col = QLabel(tr("settings_col_red_short"))
+        self.lbl_sfm_red_col.setObjectName("colRed")
+        self.lbl_sfm_red_col.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        sfm_grid.addWidget(self.lbl_sfm_red_col, 0, 2)
+
         self.spin_alert_question = self._make_sec_spin(
-            cfg.get("sfm_alert_question_sec", 0), unit_sec, disabled_txt, tr("sfm_tip_alert_question")
+            cfg.get("sfm_alert_question_sec", 0), unit_sec, disabled_txt, tr("sfm_tip_alert_question"), width=126
         )
-        form_timers.addRow(tr("sfm_lbl_alert_question"), self.spin_alert_question)
+        self.spin_red_alert_question = self._make_sec_spin(
+            cfg.get("sfm_red_alert_question_sec", cfg.get("sfm_alert_question_sec", 0)),
+            unit_sec, disabled_txt, tr("sfm_tip_alert_question"), width=126
+        )
+        sfm_grid.addWidget(QLabel(tr("sfm_lbl_alert_question")), 1, 0)
+        sfm_grid.addWidget(self.spin_alert_question, 1, 1)
+        sfm_grid.addWidget(self.spin_red_alert_question, 1, 2)
 
         self.spin_auto_reveal = self._make_sec_spin(
-            cfg.get("sfm_auto_reveal_sec", 0), unit_sec, disabled_txt, tr("sfm_tip_auto_reveal")
+            cfg.get("sfm_auto_reveal_sec", 0), unit_sec, disabled_txt, tr("sfm_tip_auto_reveal"), width=126
         )
-        form_timers.addRow(tr("sfm_lbl_auto_reveal"), self.spin_auto_reveal)
+        self.spin_red_auto_reveal = self._make_sec_spin(
+            cfg.get("sfm_red_auto_reveal_sec", cfg.get("sfm_auto_reveal_sec", 0)),
+            unit_sec, disabled_txt, tr("sfm_tip_auto_reveal"), width=126
+        )
+        sfm_grid.addWidget(QLabel(tr("sfm_lbl_auto_reveal")), 2, 0)
+        sfm_grid.addWidget(self.spin_auto_reveal, 2, 1)
+        sfm_grid.addWidget(self.spin_red_auto_reveal, 2, 2)
 
         self.spin_alert_answer = self._make_sec_spin(
-            cfg.get("sfm_alert_answer_sec", 15), unit_sec, disabled_txt, tr("sfm_tip_alert_answer")
+            cfg.get("sfm_alert_answer_sec", 15), unit_sec, disabled_txt, tr("sfm_tip_alert_answer"), width=126
         )
-        form_timers.addRow(tr("sfm_lbl_alert_answer"), self.spin_alert_answer)
+        self.spin_red_alert_answer = self._make_sec_spin(
+            cfg.get("sfm_red_alert_answer_sec", cfg.get("sfm_alert_answer_sec", 15)),
+            unit_sec, disabled_txt, tr("sfm_tip_alert_answer"), width=126
+        )
+        sfm_grid.addWidget(QLabel(tr("sfm_lbl_alert_answer")), 3, 0)
+        sfm_grid.addWidget(self.spin_alert_answer, 3, 1)
+        sfm_grid.addWidget(self.spin_red_alert_answer, 3, 2)
+
+        self.spin_auto_action_delay = self._make_sec_spin(
+            cfg.get("sfm_auto_action_sec", 0), unit_sec, disabled_txt, tr("sfm_tip_auto_action_delay"), width=126
+        )
+        self.spin_red_auto_action_delay = self._make_sec_spin(
+            cfg.get("sfm_red_auto_action_sec", cfg.get("sfm_auto_action_sec", 0)),
+            unit_sec, disabled_txt, tr("sfm_tip_auto_action_delay"), width=126
+        )
+        sfm_grid.addWidget(QLabel(tr("sfm_lbl_auto_action_delay")), 4, 0)
+        sfm_grid.addWidget(self.spin_auto_action_delay, 4, 1)
+        sfm_grid.addWidget(self.spin_red_auto_action_delay, 4, 2)
 
         self.combo_auto_action = QComboBox()
         self.combo_auto_action.addItem(tr("sfm_action_none"), "none")
@@ -327,20 +344,18 @@ class FatigueSettingsDialog(QDialog):
                 self.combo_auto_action.setCurrentIndex(idx)
                 break
         self.combo_auto_action.setToolTip(tr("sfm_tip_auto_action"))
-        self.combo_auto_action.setFixedWidth(145)
+        self.combo_auto_action.setFixedWidth(262)
         self.combo_auto_action.currentIndexChanged.connect(self._update_sfm_action_state)
-        form_timers.addRow(tr("sfm_lbl_auto_action"), self.combo_auto_action)
-
-        self.spin_auto_action_delay = self._make_sec_spin(
-            cfg.get("sfm_auto_action_sec", 0), unit_sec, disabled_txt, tr("sfm_tip_auto_action_delay")
-        )
-        form_timers.addRow(tr("sfm_lbl_auto_action_delay"), self.spin_auto_action_delay)
+        sfm_grid.addWidget(QLabel(tr("sfm_lbl_auto_action")), 5, 0)
+        sfm_grid.addWidget(self.combo_auto_action, 5, 1, 1, 2)
 
         self.chk_auto_skip = QCheckBox(tr("sfm_lbl_auto_skip"))
         self.chk_auto_skip.setChecked(cfg.get("sfm_auto_skip", False))
         self.chk_auto_skip.setToolTip(tr("sfm_tip_auto_skip"))
-        form_timers.addRow(self.chk_auto_skip)
+        sfm_grid.addWidget(self.chk_auto_skip, 6, 0, 1, 3)
 
+        timers_body.addLayout(sfm_grid)
+        timers_body.addStretch()
         grid.addWidget(self.card_sfm_timers, 0, 0)
 
         # Right Card: Notifications & Controls
@@ -382,8 +397,107 @@ class FatigueSettingsDialog(QDialog):
         form_opts.addRow(self.chk_use_deck_conf)
 
         grid.addWidget(self.card_sfm_opts, 0, 1)
+        sfm_section.addLayout(grid)
 
-        layout.addLayout(grid)
+        layout.addLayout(sfm_section)
+        layout.addStretch()
+        return tab
+
+    def _build_advanced_tab(self, cfg: dict) -> QWidget:
+        tab = QWidget()
+        tab.setObjectName("tabPage")
+        layout = QVBoxLayout(tab)
+        layout.setContentsMargins(14, 14, 14, 14)
+        layout.setSpacing(12)
+
+        unit_cards = tr("unit_cards")
+
+        # ── Top Card: Thresholds (Green vs Red) ──
+        self.card_thresh, thresh_body = self._create_card_box(
+            tr("settings_section_thresh"),
+            tr("settings_section_thresh_sub"),
+        )
+        self.chk_separate_red = QCheckBox(tr("settings_lbl_separate_red"))
+        self.chk_separate_red.setChecked(cfg.get("separate_red_thresholds", True))
+        self.chk_separate_red.setToolTip(tr("settings_tip_separate_red"))
+        self.chk_separate_red.toggled.connect(self._on_toggle_separate_red)
+        thresh_body.addWidget(self.chk_separate_red)
+
+        thresh_grid = QGridLayout()
+        thresh_grid.setHorizontalSpacing(14)
+        thresh_grid.setVerticalSpacing(8)
+        thresh_grid.setColumnStretch(3, 1)
+
+        self.lbl_thresh_green_col = QLabel(tr("settings_col_green"))
+        self.lbl_thresh_green_col.setObjectName("colGreen")
+        self.lbl_thresh_green_col.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        thresh_grid.addWidget(self.lbl_thresh_green_col, 0, 1)
+
+        self.lbl_thresh_red_col = QLabel(tr("settings_col_red"))
+        self.lbl_thresh_red_col.setObjectName("colRed")
+        self.lbl_thresh_red_col.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        thresh_grid.addWidget(self.lbl_thresh_red_col, 0, 2)
+
+        self.spin_time_ratio = self._make_time_ratio_spin(
+            cfg.get("time_ratio_threshold", 1.8), tr("unit_x_baseline"), tr("settings_tip_time_ratio")
+        )
+        self.spin_red_time_ratio = self._make_time_ratio_spin(
+            cfg.get("red_time_ratio_threshold", cfg.get("time_ratio_threshold", 2.0)),
+            tr("unit_x_baseline"), tr("settings_tip_time_ratio")
+        )
+        thresh_grid.addWidget(QLabel(tr("settings_lbl_time_ratio")), 1, 0)
+        thresh_grid.addWidget(self.spin_time_ratio, 1, 1)
+        thresh_grid.addWidget(self.spin_red_time_ratio, 1, 2)
+
+        self.spin_error_rate = self._make_error_rate_spin(
+            cfg.get("error_rate_threshold", 0.60), tr("settings_tip_error_rate")
+        )
+        self.spin_red_error_rate = self._make_error_rate_spin(
+            cfg.get("red_error_rate_threshold", cfg.get("error_rate_threshold", 0.75)),
+            tr("settings_tip_error_rate")
+        )
+        thresh_grid.addWidget(QLabel(tr("settings_lbl_error_rate")), 2, 0)
+        thresh_grid.addWidget(self.spin_error_rate, 2, 1)
+        thresh_grid.addWidget(self.spin_red_error_rate, 2, 2)
+
+        thresh_body.addLayout(thresh_grid)
+        layout.addWidget(self.card_thresh)
+
+        # ── Bottom 2-column grid: Detection + Revlog ──
+        bottom_grid = QGridLayout()
+        bottom_grid.setHorizontalSpacing(12)
+        bottom_grid.setVerticalSpacing(12)
+        bottom_grid.setColumnStretch(0, 1)
+        bottom_grid.setColumnStretch(1, 1)
+
+        self.card_detect, form_detect = self._create_card(
+            tr("settings_section_detect"),
+            tr("settings_section_detect_sub"),
+        )
+        self.spin_window = self._make_spin(3, 20, cfg.get("window_size", 5), f" {unit_cards}", tr("settings_tip_window"))
+        form_detect.addRow(tr("settings_lbl_window"), self.spin_window)
+
+        self.spin_baseline = self._make_spin(5, 50, cfg.get("baseline_cards", 10), f" {unit_cards}", tr("settings_tip_baseline"))
+        form_detect.addRow(tr("settings_lbl_baseline"), self.spin_baseline)
+
+        self.spin_min_cards = self._make_spin(5, 100, cfg.get("min_cards_before_alert", 15), f" {unit_cards}", tr("settings_tip_min_cards"))
+        form_detect.addRow(tr("settings_lbl_min_cards"), self.spin_min_cards)
+        bottom_grid.addWidget(self.card_detect, 0, 0)
+
+        self.card_revlog, form_revlog = self._create_card(
+            tr("settings_section_revlog"),
+            tr("settings_section_revlog_sub"),
+        )
+        self.chk_use_revlog = QCheckBox(tr("settings_lbl_enable_revlog"))
+        self.chk_use_revlog.setChecked(cfg.get("use_revlog_baseline", True))
+        self.chk_use_revlog.toggled.connect(self._on_toggle_revlog)
+        form_revlog.addRow(self.chk_use_revlog)
+
+        self.spin_revlog_days = self._make_spin(1, 90, cfg.get("revlog_baseline_days", 14), f" {tr('unit_days')}", tr("settings_tip_revlog_days"))
+        form_revlog.addRow(tr("settings_lbl_revlog_days"), self.spin_revlog_days)
+        bottom_grid.addWidget(self.card_revlog, 0, 1)
+
+        layout.addLayout(bottom_grid)
         layout.addStretch()
         return tab
 
@@ -398,7 +512,7 @@ class FatigueSettingsDialog(QDialog):
         row.setSpacing(8)
         return bar, row
 
-    def _create_card(self, title: str, subtitle: str) -> tuple[QFrame, QFormLayout]:
+    def _create_card_box(self, title: str, subtitle: str) -> tuple[QFrame, QVBoxLayout]:
         card = QFrame()
         card.setObjectName("sectionCard")
         card.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
@@ -422,6 +536,10 @@ class FatigueSettingsDialog(QDialog):
             header_col.addWidget(s_lbl)
 
         layout.addLayout(header_col)
+        return card, layout
+
+    def _create_card(self, title: str, subtitle: str) -> tuple[QFrame, QFormLayout]:
+        card, layout = self._create_card_box(title, subtitle)
 
         form = QFormLayout()
         form.setLabelAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
@@ -436,53 +554,90 @@ class FatigueSettingsDialog(QDialog):
         return card, form
 
     @staticmethod
-    def _make_spin(min_val: int, max_val: int, val: int, suffix: str, tip: str) -> QSpinBox:
+    def _make_spin(min_val: int, max_val: int, val: int, suffix: str, tip: str, width: int = 145) -> QSpinBox:
         spin = QSpinBox()
         spin.setRange(min_val, max_val)
         spin.setValue(val)
         spin.setSuffix(suffix)
         spin.setToolTip(tip)
-        spin.setFixedWidth(145)
+        spin.setFixedWidth(width)
         return spin
 
     @staticmethod
-    def _make_sec_spin(val: int, unit_sec: str, disabled_txt: str, tip: str) -> QSpinBox:
+    def _make_sec_spin(val: int, unit_sec: str, disabled_txt: str, tip: str, width: int = 145) -> QSpinBox:
         spin = QSpinBox()
         spin.setRange(0, 300)
         spin.setValue(val)
         spin.setSpecialValueText(disabled_txt)
         spin.setSuffix(f" {unit_sec}")
         spin.setToolTip(tip)
-        spin.setFixedWidth(145)
+        spin.setFixedWidth(width)
+        return spin
+
+    @staticmethod
+    def _make_time_ratio_spin(val: float, unit_suffix: str, tip: str, width: int = 168) -> QDoubleSpinBox:
+        spin = QDoubleSpinBox()
+        spin.setRange(1.2, 5.0)
+        spin.setSingleStep(0.1)
+        spin.setDecimals(1)
+        spin.setValue(val)
+        spin.setSuffix(f" {unit_suffix}")
+        spin.setToolTip(tip)
+        spin.setFixedWidth(width)
+        return spin
+
+    def _make_error_rate_spin(self, val: float, tip: str, width: int = 168) -> QDoubleSpinBox:
+        spin = QDoubleSpinBox()
+        spin.setRange(0.1, 1.0)
+        spin.setSingleStep(0.05)
+        spin.setDecimals(2)
+        spin.setValue(val)
+        spin.setToolTip(tip)
+        spin.setFixedWidth(width)
+        spin.valueChanged.connect(lambda v, s=spin: self._update_error_suffix(s, v))
+        self._update_error_suffix(spin, spin.value())
         return spin
 
     # ------------------------------------------------------------------
     # State Toggles & Formatting
     # ------------------------------------------------------------------
-    def _update_error_suffix(self, val: float):
+    @staticmethod
+    def _update_error_suffix(spin: QDoubleSpinBox, val: float):
         pct = int(round(val * 100))
-        self.spin_error_rate.setSuffix(f"  ({pct}%)")
+        spin.setSuffix(f"  ({pct}%)")
 
     def _on_toggle_fatigue(self, checked: bool):
         for w in (
-            self.spin_window,
-            self.spin_baseline,
-            self.spin_min_cards,
-            self.spin_time_ratio,
-            self.spin_error_rate,
             self.spin_cooldown_min,
             self.spin_cooldown_cards,
             self.spin_pause_tolerance,
+            self.spin_window,
+            self.spin_baseline,
+            self.spin_min_cards,
+            self.chk_separate_red,
+            self.lbl_thresh_green_col,
+            self.spin_time_ratio,
+            self.spin_error_rate,
             self.chk_use_revlog,
         ):
             w.setEnabled(checked)
+        self._on_toggle_separate_red(self.chk_separate_red.isChecked())
         self.spin_revlog_days.setEnabled(checked and self.chk_use_revlog.isChecked())
+
+    def _on_toggle_separate_red(self, checked: bool):
+        fatigue_on = self.chk_enabled.isChecked()
+        red_on = fatigue_on and checked
+        self.lbl_thresh_red_col.setEnabled(red_on)
+        self.spin_red_time_ratio.setEnabled(red_on)
+        self.spin_red_error_rate.setEnabled(red_on)
 
     def _on_toggle_revlog(self, checked: bool):
         self.spin_revlog_days.setEnabled(checked and self.chk_enabled.isChecked())
 
     def _on_toggle_sfm(self, checked: bool):
         for w in (
+            self.chk_sfm_separate_red,
+            self.lbl_sfm_green_col,
             self.chk_sfm_sound,
             self.chk_sfm_visual,
             self.spin_alert_question,
@@ -495,12 +650,23 @@ class FatigueSettingsDialog(QDialog):
             self.chk_use_deck_conf,
         ):
             w.setEnabled(checked)
+        self._on_toggle_sfm_separate_red(self.chk_sfm_separate_red.isChecked())
+
+    def _on_toggle_sfm_separate_red(self, checked: bool):
+        sfm_on = self.chk_sfm_enabled.isChecked()
+        red_on = sfm_on and checked
+        self.lbl_sfm_red_col.setEnabled(red_on)
+        self.spin_red_alert_question.setEnabled(red_on)
+        self.spin_red_auto_reveal.setEnabled(red_on)
+        self.spin_red_alert_answer.setEnabled(red_on)
         self._update_sfm_action_state()
 
     def _update_sfm_action_state(self):
         sfm_on = self.chk_sfm_enabled.isChecked()
+        sep_red = self.chk_sfm_separate_red.isChecked()
         has_action = self.combo_auto_action.currentData() != "none"
         self.spin_auto_action_delay.setEnabled(sfm_on and has_action)
+        self.spin_red_auto_action_delay.setEnabled(sfm_on and sep_red and has_action)
         self.chk_auto_skip.setEnabled(sfm_on and has_action)
 
     # ------------------------------------------------------------------
@@ -574,6 +740,11 @@ class FatigueSettingsDialog(QDialog):
                 border: 1px solid {c['border']};
                 border-radius: 8px;
             }}
+            QFrame#cardDivider {{
+                background-color: {c['border']};
+                max-height: 1px;
+                border: none;
+            }}
             QDialog#FatigueSettingsDialog QLabel#cardTitle {{
                 color: {c['accent']};
                 font-size: 13px;
@@ -581,6 +752,20 @@ class FatigueSettingsDialog(QDialog):
             QDialog#FatigueSettingsDialog QLabel#cardSub {{
                 color: {c['text_subtle']};
                 font-size: 11px;
+            }}
+            QDialog#FatigueSettingsDialog QLabel#colGreen {{
+                color: {c['green_label']};
+                font-weight: 600;
+                font-size: 11px;
+            }}
+            QDialog#FatigueSettingsDialog QLabel#colRed {{
+                color: {c['red_label']};
+                font-weight: 600;
+                font-size: 11px;
+            }}
+            QDialog#FatigueSettingsDialog QLabel#colGreen:disabled,
+            QDialog#FatigueSettingsDialog QLabel#colRed:disabled {{
+                color: {c['text_disabled']};
             }}
             QToolTip, CustomLabel, QLabel[customTooltip="true"] {{
                 background-color: {c['tooltip_bg']};
@@ -684,8 +869,11 @@ class FatigueSettingsDialog(QDialog):
         cfg["window_size"] = self.spin_window.value()
         cfg["baseline_cards"] = self.spin_baseline.value()
         cfg["min_cards_before_alert"] = self.spin_min_cards.value()
+        cfg["separate_red_thresholds"] = self.chk_separate_red.isChecked()
         cfg["time_ratio_threshold"] = round(self.spin_time_ratio.value(), 1)
         cfg["error_rate_threshold"] = round(self.spin_error_rate.value(), 2)
+        cfg["red_time_ratio_threshold"] = round(self.spin_red_time_ratio.value(), 1)
+        cfg["red_error_rate_threshold"] = round(self.spin_red_error_rate.value(), 2)
         cfg["cooldown_minutes"] = self.spin_cooldown_min.value()
         cfg["cooldown_cards"] = self.spin_cooldown_cards.value()
         cfg["pause_tolerance_minutes"] = self.spin_pause_tolerance.value()
@@ -696,10 +884,15 @@ class FatigueSettingsDialog(QDialog):
         cfg["sfm_enabled"] = self.chk_sfm_enabled.isChecked()
         cfg["sfm_sound_enabled"] = self.chk_sfm_sound.isChecked()
         cfg["sfm_visual_enabled"] = self.chk_sfm_visual.isChecked()
+        cfg["sfm_separate_red_thresholds"] = self.chk_sfm_separate_red.isChecked()
         cfg["sfm_alert_question_sec"] = self.spin_alert_question.value()
         cfg["sfm_auto_reveal_sec"] = self.spin_auto_reveal.value()
         cfg["sfm_alert_answer_sec"] = self.spin_alert_answer.value()
         cfg["sfm_auto_action_sec"] = self.spin_auto_action_delay.value()
+        cfg["sfm_red_alert_question_sec"] = self.spin_red_alert_question.value()
+        cfg["sfm_red_auto_reveal_sec"] = self.spin_red_auto_reveal.value()
+        cfg["sfm_red_alert_answer_sec"] = self.spin_red_alert_answer.value()
+        cfg["sfm_red_auto_action_sec"] = self.spin_red_auto_action_delay.value()
         cfg["sfm_auto_action"] = str(self.combo_auto_action.currentData() or "again").lower()
         cfg["sfm_auto_skip"] = self.chk_auto_skip.isChecked()
         cfg["sfm_show_more_time_button"] = self.chk_show_more_time.isChecked()
@@ -716,8 +909,11 @@ class FatigueSettingsDialog(QDialog):
         self.spin_window.setValue(DEFAULTS["window_size"])
         self.spin_baseline.setValue(DEFAULTS["baseline_cards"])
         self.spin_min_cards.setValue(DEFAULTS["min_cards_before_alert"])
+        self.chk_separate_red.setChecked(DEFAULTS.get("separate_red_thresholds", True))
         self.spin_time_ratio.setValue(DEFAULTS["time_ratio_threshold"])
         self.spin_error_rate.setValue(DEFAULTS["error_rate_threshold"])
+        self.spin_red_time_ratio.setValue(DEFAULTS.get("red_time_ratio_threshold", 2.0))
+        self.spin_red_error_rate.setValue(DEFAULTS.get("red_error_rate_threshold", 0.75))
         self.spin_cooldown_min.setValue(DEFAULTS["cooldown_minutes"])
         self.spin_cooldown_cards.setValue(DEFAULTS["cooldown_cards"])
         self.spin_pause_tolerance.setValue(DEFAULTS["pause_tolerance_minutes"])
@@ -728,10 +924,15 @@ class FatigueSettingsDialog(QDialog):
         self.chk_sfm_enabled.setChecked(DEFAULTS.get("sfm_enabled", True))
         self.chk_sfm_sound.setChecked(DEFAULTS.get("sfm_sound_enabled", True))
         self.chk_sfm_visual.setChecked(DEFAULTS.get("sfm_visual_enabled", True))
+        self.chk_sfm_separate_red.setChecked(DEFAULTS.get("sfm_separate_red_thresholds", True))
         self.spin_alert_question.setValue(DEFAULTS.get("sfm_alert_question_sec", 0))
         self.spin_auto_reveal.setValue(DEFAULTS.get("sfm_auto_reveal_sec", 0))
         self.spin_alert_answer.setValue(DEFAULTS.get("sfm_alert_answer_sec", 15))
         self.spin_auto_action_delay.setValue(DEFAULTS.get("sfm_auto_action_sec", 0))
+        self.spin_red_alert_question.setValue(DEFAULTS.get("sfm_red_alert_question_sec", 0))
+        self.spin_red_auto_reveal.setValue(DEFAULTS.get("sfm_red_auto_reveal_sec", 0))
+        self.spin_red_alert_answer.setValue(DEFAULTS.get("sfm_red_alert_answer_sec", 15))
+        self.spin_red_auto_action_delay.setValue(DEFAULTS.get("sfm_red_auto_action_sec", 0))
         def_action = str(DEFAULTS.get("sfm_auto_action", "again")).lower()
         for idx in range(self.combo_auto_action.count()):
             if self.combo_auto_action.itemData(idx) == def_action:

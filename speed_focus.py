@@ -22,6 +22,7 @@ from aqt.reviewer import Reviewer, ReviewerBottomBar
 from aqt.utils import tooltip
 
 from .config import get_config
+from .deck_utils import get_card_color_mode
 from .i18n import tr
 from .logger import log, log_error
 from .screen_overlay import trigger_screen_overlay, stop_screen_overlay
@@ -86,17 +87,36 @@ def play_alert_sound():
 def get_sfm_config_for_card(card: Union["Card", None]) -> dict:
     """
     Resolve Speed Focus configuration for the given card,
-    merging global settings with per-deck settings if enabled.
+    merging global settings (and red vs green card thresholds) with per-deck settings if enabled.
     """
     global_cfg = get_config()
+    card_mode = get_card_color_mode(card) if card is not None else "green"
+    use_red = (
+        bool(global_cfg.get("sfm_separate_red_thresholds", True))
+        and card is not None
+        and card_mode == "red"
+    )
+
+    if use_red:
+        alert_q = int(global_cfg.get("sfm_red_alert_question_sec", global_cfg.get("sfm_alert_question_sec", 0)))
+        auto_rev = int(global_cfg.get("sfm_red_auto_reveal_sec", global_cfg.get("sfm_auto_reveal_sec", 0)))
+        alert_a = int(global_cfg.get("sfm_red_alert_answer_sec", global_cfg.get("sfm_alert_answer_sec", 15)))
+        auto_act_sec = int(global_cfg.get("sfm_red_auto_action_sec", global_cfg.get("sfm_auto_action_sec", 0)))
+    else:
+        alert_q = int(global_cfg.get("sfm_alert_question_sec", 0))
+        auto_rev = int(global_cfg.get("sfm_auto_reveal_sec", 0))
+        alert_a = int(global_cfg.get("sfm_alert_answer_sec", 15))
+        auto_act_sec = int(global_cfg.get("sfm_auto_action_sec", 0))
+
     res = {
         "enabled": bool(global_cfg.get("sfm_enabled", True)),
         "sound_enabled": bool(global_cfg.get("sfm_sound_enabled", True)),
         "visual_enabled": bool(global_cfg.get("sfm_visual_enabled", True)),
-        "alert_question_sec": int(global_cfg.get("sfm_alert_question_sec", 0)),
-        "auto_reveal_sec": int(global_cfg.get("sfm_auto_reveal_sec", 0)),
-        "alert_answer_sec": int(global_cfg.get("sfm_alert_answer_sec", 15)),
-        "auto_action_sec": int(global_cfg.get("sfm_auto_action_sec", 0)),
+        "card_mode": "red" if use_red else "green",
+        "alert_question_sec": alert_q,
+        "auto_reveal_sec": auto_rev,
+        "alert_answer_sec": alert_a,
+        "auto_action_sec": auto_act_sec,
         "auto_action": str(global_cfg.get("sfm_auto_action", "again")).lower(),
         "auto_skip": bool(global_cfg.get("sfm_auto_skip", False)),
         "show_button": bool(global_cfg.get("sfm_show_more_time_button", True)),
@@ -117,18 +137,29 @@ def get_sfm_config_for_card(card: Union["Card", None]) -> dict:
                     deck_conf = mw.col.decks.confForDid(deck_id)
 
                 if deck_conf:
-                    if deck_conf.get("autoAlert", 0) > 0:
-                        res["alert_question_sec"] = int(deck_conf["autoAlert"])
-                    if deck_conf.get("autoAnswer", 0) > 0:
-                        res["auto_reveal_sec"] = int(deck_conf["autoAnswer"])
-                    if deck_conf.get("autoAgain", 0) > 0:
-                        res["auto_action_sec"] = int(deck_conf["autoAgain"])
+                    if use_red:
+                        if deck_conf.get("autoAlertRed", 0) > 0:
+                            res["alert_question_sec"] = int(deck_conf["autoAlertRed"])
+                        if deck_conf.get("autoAnswerRed", 0) > 0:
+                            res["auto_reveal_sec"] = int(deck_conf["autoAnswerRed"])
+                        if deck_conf.get("autoAgainRed", 0) > 0:
+                            res["auto_action_sec"] = int(deck_conf["autoAgainRed"])
+                        if deck_conf.get("autoAlertAnswerRed", 0) > 0:
+                            res["alert_answer_sec"] = int(deck_conf["autoAlertAnswerRed"])
+                    else:
+                        if deck_conf.get("autoAlert", 0) > 0:
+                            res["alert_question_sec"] = int(deck_conf["autoAlert"])
+                        if deck_conf.get("autoAnswer", 0) > 0:
+                            res["auto_reveal_sec"] = int(deck_conf["autoAnswer"])
+                        if deck_conf.get("autoAgain", 0) > 0:
+                            res["auto_action_sec"] = int(deck_conf["autoAgain"])
+                        if deck_conf.get("autoAlertAnswer", 0) > 0:
+                            res["alert_answer_sec"] = int(deck_conf["autoAlertAnswer"])
+
                     if deck_conf.get("autoAction"):
                         res["auto_action"] = str(deck_conf["autoAction"]).lower()
                     if "autoSkip" in deck_conf:
                         res["auto_skip"] = bool(deck_conf["autoSkip"])
-                    if deck_conf.get("autoAlertAnswer", 0) > 0:
-                        res["alert_answer_sec"] = int(deck_conf["autoAlertAnswer"])
     except Exception as e:
         log_error(f"SpeedFocus: get_sfm_config_for_card error: {e}")
 

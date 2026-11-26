@@ -28,17 +28,27 @@ Lorsque l'infobulle apparait a l'ecran, trois choix operationnels s'offrent a vo
 
 ---
 
-## Parametres de Detection Recommandes
+## Parametres de Detection et Cadencement
 
-Ces parametres sont ajustables dans le menu `Outils > Alerte Fatigue > Parametres...` ou directement dans `config.json` :
+L'interface `Outils > Alerte Fatigue > Parametres...` est structuree en deux onglets :
+- **General** : activation de la detection de fatigue, reglages de **Frequence & Cooldown**, et l'ensemble des options **Rythme & Speed Focus**.
+- **Parametres avances** : **Seuils de declenchement**, taille des echantillons (**Detection de la fatigue**) et **Historique du Deck (Revlog)**.
+
+Les seuils de declenchement (alerte de fatigue et minuteries Speed Focus) peuvent etre differencies automatiquement selon que vous revisez des **cartes vertes** (revisions) ou des **cartes rouges** (apprentissage / reapprentissage).
+
+Ces parametres sont ajustables dans le menu ou directement dans `config.json` :
 
 | Parametre | Valeur par defaut | Description fonctionnelle |
 | :--- | :--- | :--- |
-| `min_cards_before_alert` | `19` cartes | Nombre minimum de cartes revues avant d'autoriser le premier declenchement. |
-| `time_ratio_threshold` | `1.8` | Declenchement si votre temps median par carte ralentit de 80% par rapport a la normale. |
-| `error_rate_threshold` | `0.6` | Declenchement si plus de 60% des cartes recentes sont marquees en echec. |
+| `min_cards_before_alert` | `15` cartes | Nombre minimum de cartes revues avant d'autoriser le premier declenchement. |
+| `separate_red_thresholds` | `true` | Active des seuils de fatigue distincts pour les cartes rouges (apprentissage) et vertes (revision). |
+| `time_ratio_threshold` | `1.8` | Declenchement (cartes vertes) si votre temps median ralentit de 80% par rapport a la baseline. |
+| `error_rate_threshold` | `0.6` | Declenchement (cartes vertes) si plus de 60% des cartes matures recentes sont en echec. |
+| `red_time_ratio_threshold` | `2.0` | Ratio de ralentissement specifique pour les cartes rouges en apprentissage. |
+| `red_error_rate_threshold` | `0.75` | Taux d'echec specifique sur la fenetre des cartes rouges en apprentissage. |
 | `cooldown_minutes` | `15` min | Periode de silence minimal entre deux notifications consecutives. |
-| `use_revlog_baseline` | `true` | Calcule le rythme nominal sur votre historique de revision des 30 derniers jours. |
+| `sfm_separate_red_thresholds` | `true` | Utilise des minuteries Speed Focus distinctes entre cartes vertes et cartes rouges. |
+| `use_revlog_baseline` | `true` | Calcule le rythme nominal sur votre historique de revision des 14 derniers jours. |
 
 ---
 

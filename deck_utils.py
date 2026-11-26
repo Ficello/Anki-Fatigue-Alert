@@ -131,3 +131,23 @@ def get_deck_name(col, did: int) -> str:
     except Exception:
         pass
     return str(did)
+
+
+def get_card_color_mode(card) -> str:
+    """
+    Classify an Anki card into 'red' (learning / relearning) or 'green' (review / other).
+    Uses card.queue (1/3 -> red, 2 -> green, 4/None -> fallback to card.type 1/3 -> red).
+    """
+    if card is None:
+        return "green"
+
+    queue = getattr(card, "queue", None)
+    ctype = getattr(card, "type", None)
+
+    if queue in (1, 3):
+        return "red"
+    if queue == 2:
+        return "green"
+    if queue == 4 or queue is None:
+        return "red" if ctype in (1, 3) else "green"
+    return "green"

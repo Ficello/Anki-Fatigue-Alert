@@ -137,7 +137,14 @@ class FatigueAlertDialog(QDialog):
         if abs(adj_t) > 0.01 or abs(adj_e) > 0.01:
             adj_str = " — " + tr("thresholds_adapted", t=f"{adj_t:+.2f}", e=f"{adj_e:+.2f}")
 
-        meta_lbl = QLabel(src_text + adj_str)
+        card_mode = self.stats.get("card_mode")
+        mode_str = ""
+        if card_mode == "red":
+            mode_str = " · " + tr("alert_mode_red")
+        elif card_mode == "green":
+            mode_str = " · " + tr("alert_mode_green")
+
+        meta_lbl = QLabel(src_text + adj_str + mode_str)
         meta_lbl.setObjectName("statMetaLabel")
         sf_layout.addWidget(meta_lbl)
 

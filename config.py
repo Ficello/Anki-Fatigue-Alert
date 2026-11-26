@@ -17,6 +17,10 @@ DEFAULTS = {
     "time_ratio_threshold": 1.8,
     # Taux d'échec (ease=1) sur la fenêtre déclenchant une alerte
     "error_rate_threshold": 0.6,
+    # Seuils distincts pour les cartes rouges (apprentissage / réapprentissage)
+    "separate_red_thresholds": True,
+    "red_time_ratio_threshold": 2.0,
+    "red_error_rate_threshold": 0.75,
     # Cooldown après une alerte (minutes)
     "cooldown_minutes": 15,
     # Cooldown après une alerte (nombre de cartes)
@@ -34,10 +38,15 @@ DEFAULTS = {
     "sfm_enabled": True,
     "sfm_sound_enabled": True,             # Option to enable or mute sound alert
     "sfm_visual_enabled": True,            # Option to enable or disable visual animations (red/orange vignette)
+    "sfm_separate_red_thresholds": True,   # Distinct Speed Focus timers for red (learning) vs green (review) cards
     "sfm_alert_question_sec": 0,           # Alert on question (0 = disabled)
     "sfm_auto_reveal_sec": 0,              # Auto reveal answer (0 = disabled)
     "sfm_alert_answer_sec": 15,            # Alert on reading answer (default 15s)
     "sfm_auto_action_sec": 0,              # Auto action delay (0 = disabled)
+    "sfm_red_alert_question_sec": 0,       # Red card alert on question (0 = disabled)
+    "sfm_red_auto_reveal_sec": 0,          # Red card auto reveal answer (0 = disabled)
+    "sfm_red_alert_answer_sec": 15,        # Red card alert on reading answer (default 15s)
+    "sfm_red_auto_action_sec": 0,          # Red card auto action delay (0 = disabled)
     "sfm_auto_action": "again",            # "again", "good", "bury", or "none"
     "sfm_auto_skip": False,                # Start action count on question side
     "sfm_show_more_time_button": True,     # Display button in reviewer bottom bar
@@ -47,7 +56,28 @@ DEFAULTS = {
 }
 
 
+_RED_FALLBACK_PAIRS = (
+    ("time_ratio_threshold", "red_time_ratio_threshold"),
+    ("error_rate_threshold", "red_error_rate_threshold"),
+    ("sfm_alert_question_sec", "sfm_red_alert_question_sec"),
+    ("sfm_auto_reveal_sec", "sfm_red_auto_reveal_sec"),
+    ("sfm_alert_answer_sec", "sfm_red_alert_answer_sec"),
+    ("sfm_auto_action_sec", "sfm_red_auto_action_sec"),
+)
+
+
 _CACHED_CONFIG = None
+
+
+def merge_config_with_defaults(saved: dict | None) -> dict:
+    """Merge saved config with DEFAULTS, backfilling missing red keys from green keys."""
+    config = DEFAULTS.copy()
+    if saved:
+        config.update(saved)
+        for base_key, red_key in _RED_FALLBACK_PAIRS:
+            if red_key not in saved and base_key in saved:
+                config[red_key] = saved[base_key]
+    return config
 
 
 def get_config() -> dict:
@@ -55,15 +85,14 @@ def get_config() -> dict:
     global _CACHED_CONFIG
     if _CACHED_CONFIG is not None:
         return _CACHED_CONFIG
-    config = DEFAULTS.copy()
+    saved = None
     if os.path.exists(_CONFIG_PATH):
         try:
             with open(_CONFIG_PATH, "r", encoding="utf-8") as f:
                 saved = json.load(f)
-            config.update(saved)
         except Exception as e:
             log_error(f"Config: failed to load config.json: {e}")
-    _CACHED_CONFIG = config
+    _CACHED_CONFIG = merge_config_with_defaults(saved)
     return _CACHED_CONFIG
 
 
