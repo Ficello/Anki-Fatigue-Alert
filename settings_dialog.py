@@ -311,6 +311,23 @@ class FatigueSettingsDialog(QDialog):
         sfm_grid.addWidget(self.spin_auto_reveal, 2, 1)
         sfm_grid.addWidget(self.spin_red_auto_reveal, 2, 2)
 
+        self.chk_sfm_hint_mode = QCheckBox(tr("sfm_lbl_hint_mode"))
+        self.chk_sfm_hint_mode.setChecked(cfg.get("sfm_auto_reveal_hint_mode", False))
+        self.chk_sfm_hint_mode.setToolTip(tr("sfm_tip_hint_mode"))
+        self.chk_sfm_hint_mode.toggled.connect(self._update_sfm_hint_state)
+        sfm_grid.addWidget(self.chk_sfm_hint_mode, 3, 0, 1, 3)
+
+        self.spin_hint_auto_flip = self._make_sec_spin(
+            cfg.get("sfm_hint_auto_flip_sec", 0), unit_sec, disabled_txt, tr("sfm_tip_hint_auto_flip"), width=126
+        )
+        self.spin_red_hint_auto_flip = self._make_sec_spin(
+            cfg.get("sfm_red_hint_auto_flip_sec", cfg.get("sfm_hint_auto_flip_sec", 0)),
+            unit_sec, disabled_txt, tr("sfm_tip_hint_auto_flip"), width=126
+        )
+        sfm_grid.addWidget(QLabel(tr("sfm_lbl_hint_auto_flip")), 4, 0)
+        sfm_grid.addWidget(self.spin_hint_auto_flip, 4, 1)
+        sfm_grid.addWidget(self.spin_red_hint_auto_flip, 4, 2)
+
         self.spin_alert_answer = self._make_sec_spin(
             cfg.get("sfm_alert_answer_sec", 15), unit_sec, disabled_txt, tr("sfm_tip_alert_answer"), width=126
         )
@@ -318,9 +335,9 @@ class FatigueSettingsDialog(QDialog):
             cfg.get("sfm_red_alert_answer_sec", cfg.get("sfm_alert_answer_sec", 15)),
             unit_sec, disabled_txt, tr("sfm_tip_alert_answer"), width=126
         )
-        sfm_grid.addWidget(QLabel(tr("sfm_lbl_alert_answer")), 3, 0)
-        sfm_grid.addWidget(self.spin_alert_answer, 3, 1)
-        sfm_grid.addWidget(self.spin_red_alert_answer, 3, 2)
+        sfm_grid.addWidget(QLabel(tr("sfm_lbl_alert_answer")), 5, 0)
+        sfm_grid.addWidget(self.spin_alert_answer, 5, 1)
+        sfm_grid.addWidget(self.spin_red_alert_answer, 5, 2)
 
         self.spin_auto_action_delay = self._make_sec_spin(
             cfg.get("sfm_auto_action_sec", 0), unit_sec, disabled_txt, tr("sfm_tip_auto_action_delay"), width=126
@@ -329,9 +346,9 @@ class FatigueSettingsDialog(QDialog):
             cfg.get("sfm_red_auto_action_sec", cfg.get("sfm_auto_action_sec", 0)),
             unit_sec, disabled_txt, tr("sfm_tip_auto_action_delay"), width=126
         )
-        sfm_grid.addWidget(QLabel(tr("sfm_lbl_auto_action_delay")), 4, 0)
-        sfm_grid.addWidget(self.spin_auto_action_delay, 4, 1)
-        sfm_grid.addWidget(self.spin_red_auto_action_delay, 4, 2)
+        sfm_grid.addWidget(QLabel(tr("sfm_lbl_auto_action_delay")), 6, 0)
+        sfm_grid.addWidget(self.spin_auto_action_delay, 6, 1)
+        sfm_grid.addWidget(self.spin_red_auto_action_delay, 6, 2)
 
         self.combo_auto_action = QComboBox()
         self.combo_auto_action.addItem(tr("sfm_action_none"), "none")
@@ -346,13 +363,13 @@ class FatigueSettingsDialog(QDialog):
         self.combo_auto_action.setToolTip(tr("sfm_tip_auto_action"))
         self.combo_auto_action.setFixedWidth(262)
         self.combo_auto_action.currentIndexChanged.connect(self._update_sfm_action_state)
-        sfm_grid.addWidget(QLabel(tr("sfm_lbl_auto_action")), 5, 0)
-        sfm_grid.addWidget(self.combo_auto_action, 5, 1, 1, 2)
+        sfm_grid.addWidget(QLabel(tr("sfm_lbl_auto_action")), 7, 0)
+        sfm_grid.addWidget(self.combo_auto_action, 7, 1, 1, 2)
 
         self.chk_auto_skip = QCheckBox(tr("sfm_lbl_auto_skip"))
         self.chk_auto_skip.setChecked(cfg.get("sfm_auto_skip", False))
         self.chk_auto_skip.setToolTip(tr("sfm_tip_auto_skip"))
-        sfm_grid.addWidget(self.chk_auto_skip, 6, 0, 1, 3)
+        sfm_grid.addWidget(self.chk_auto_skip, 8, 0, 1, 3)
 
         timers_body.addLayout(sfm_grid)
         timers_body.addStretch()
@@ -642,6 +659,7 @@ class FatigueSettingsDialog(QDialog):
             self.chk_sfm_visual,
             self.spin_alert_question,
             self.spin_auto_reveal,
+            self.chk_sfm_hint_mode,
             self.spin_alert_answer,
             self.combo_auto_action,
             self.chk_show_more_time,
@@ -659,7 +677,15 @@ class FatigueSettingsDialog(QDialog):
         self.spin_red_alert_question.setEnabled(red_on)
         self.spin_red_auto_reveal.setEnabled(red_on)
         self.spin_red_alert_answer.setEnabled(red_on)
+        self._update_sfm_hint_state()
         self._update_sfm_action_state()
+
+    def _update_sfm_hint_state(self):
+        sfm_on = self.chk_sfm_enabled.isChecked()
+        sep_red = self.chk_sfm_separate_red.isChecked()
+        hint_on = self.chk_sfm_hint_mode.isChecked()
+        self.spin_hint_auto_flip.setEnabled(sfm_on and hint_on)
+        self.spin_red_hint_auto_flip.setEnabled(sfm_on and sep_red and hint_on)
 
     def _update_sfm_action_state(self):
         sfm_on = self.chk_sfm_enabled.isChecked()
@@ -887,10 +913,13 @@ class FatigueSettingsDialog(QDialog):
         cfg["sfm_separate_red_thresholds"] = self.chk_sfm_separate_red.isChecked()
         cfg["sfm_alert_question_sec"] = self.spin_alert_question.value()
         cfg["sfm_auto_reveal_sec"] = self.spin_auto_reveal.value()
+        cfg["sfm_auto_reveal_hint_mode"] = self.chk_sfm_hint_mode.isChecked()
+        cfg["sfm_hint_auto_flip_sec"] = self.spin_hint_auto_flip.value()
         cfg["sfm_alert_answer_sec"] = self.spin_alert_answer.value()
         cfg["sfm_auto_action_sec"] = self.spin_auto_action_delay.value()
         cfg["sfm_red_alert_question_sec"] = self.spin_red_alert_question.value()
         cfg["sfm_red_auto_reveal_sec"] = self.spin_red_auto_reveal.value()
+        cfg["sfm_red_hint_auto_flip_sec"] = self.spin_red_hint_auto_flip.value()
         cfg["sfm_red_alert_answer_sec"] = self.spin_red_alert_answer.value()
         cfg["sfm_red_auto_action_sec"] = self.spin_red_auto_action_delay.value()
         cfg["sfm_auto_action"] = str(self.combo_auto_action.currentData() or "again").lower()
@@ -927,10 +956,13 @@ class FatigueSettingsDialog(QDialog):
         self.chk_sfm_separate_red.setChecked(DEFAULTS.get("sfm_separate_red_thresholds", True))
         self.spin_alert_question.setValue(DEFAULTS.get("sfm_alert_question_sec", 0))
         self.spin_auto_reveal.setValue(DEFAULTS.get("sfm_auto_reveal_sec", 0))
+        self.chk_sfm_hint_mode.setChecked(DEFAULTS.get("sfm_auto_reveal_hint_mode", False))
+        self.spin_hint_auto_flip.setValue(DEFAULTS.get("sfm_hint_auto_flip_sec", 0))
         self.spin_alert_answer.setValue(DEFAULTS.get("sfm_alert_answer_sec", 15))
         self.spin_auto_action_delay.setValue(DEFAULTS.get("sfm_auto_action_sec", 0))
         self.spin_red_alert_question.setValue(DEFAULTS.get("sfm_red_alert_question_sec", 0))
         self.spin_red_auto_reveal.setValue(DEFAULTS.get("sfm_red_auto_reveal_sec", 0))
+        self.spin_red_hint_auto_flip.setValue(DEFAULTS.get("sfm_red_hint_auto_flip_sec", 0))
         self.spin_red_alert_answer.setValue(DEFAULTS.get("sfm_red_alert_answer_sec", 15))
         self.spin_red_auto_action_delay.setValue(DEFAULTS.get("sfm_red_auto_action_sec", 0))
         def_action = str(DEFAULTS.get("sfm_auto_action", "again")).lower()

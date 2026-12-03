@@ -3,6 +3,7 @@
 var faSfmAutoAlertQTimeout = null;
 var faSfmAutoAlertATimeout = null;
 var faSfmAutoRevealTimeout = null;
+var faSfmHintAutoFlipTimeout = null;
 var faSfmAutoActionTimeout = null;
 var faSfmCurrentTimeout = null;
 var faSfmCurrentAction = null;
@@ -65,6 +66,10 @@ function faSfmClearCurrentTimeout() {
     clearTimeout(faSfmAutoRevealTimeout);
     faSfmAutoRevealTimeout = null;
   }
+  if (faSfmHintAutoFlipTimeout !== null) {
+    clearTimeout(faSfmHintAutoFlipTimeout);
+    faSfmHintAutoFlipTimeout = null;
+  }
   if (faSfmAutoActionTimeout !== null) {
     clearTimeout(faSfmAutoActionTimeout);
     faSfmAutoActionTimeout = null;
@@ -93,6 +98,10 @@ function faSfmClearQuestionTimers() {
   if (faSfmAutoRevealTimeout !== null) {
     clearTimeout(faSfmAutoRevealTimeout);
     faSfmAutoRevealTimeout = null;
+  }
+  if (faSfmHintAutoFlipTimeout !== null) {
+    clearTimeout(faSfmHintAutoFlipTimeout);
+    faSfmHintAutoFlipTimeout = null;
   }
 }
 
@@ -141,19 +150,55 @@ function faSfmSetAutoAlertAnswer(ms, sec, showCountdown) {
   }
 }
 
-function faSfmSetAutoReveal(ms) {
+function faSfmSetAutoReveal(ms, hintMode) {
   faSfmReset();
   if (faSfmAutoRevealTimeout !== null) {
     clearTimeout(faSfmAutoRevealTimeout);
   }
   faSfmAutoRevealTimeout = setTimeout(function () {
+    faSfmReset();
+    var timeNode = document.getElementById("faSfmTime");
+    if (timeNode) {
+      timeNode.textContent = hintMode ? (window.faSfmLabelHint || "Indice") : "";
+    }
     if (typeof pycmd !== "undefined") {
-      pycmd("ans");
+      pycmd("fa_sfm:auto_reveal");
+    }
+  }, ms);
+  var label = hintMode
+    ? (window.faSfmLabelHint || "Indice")
+    : (window.faSfmLabelReveal || "Réponse");
+  faSfmSetCurrentTimer(faSfmAutoRevealTimeout, label, ms);
+}
+
+function faSfmSetHintAutoFlip(ms) {
+  faSfmReset();
+  if (faSfmHintAutoFlipTimeout !== null) {
+    clearTimeout(faSfmHintAutoFlipTimeout);
+    faSfmHintAutoFlipTimeout = null;
+  }
+  if (!ms || ms <= 0) {
+    var timeNode = document.getElementById("faSfmTime");
+    if (timeNode) {
+      timeNode.textContent = window.faSfmLabelHint || "Indice";
+    }
+    return;
+  }
+  faSfmHintAutoFlipTimeout = setTimeout(function () {
+    faSfmReset();
+    faSfmHintAutoFlipTimeout = null;
+    if (typeof pycmd !== "undefined") {
+      pycmd("fa_sfm:hint_auto_flip");
     }
   }, ms);
   var label = window.faSfmLabelReveal || "Réponse";
-  faSfmSetCurrentTimer(faSfmAutoRevealTimeout, label, ms);
+  faSfmSetCurrentTimer(faSfmHintAutoFlipTimeout, label, ms);
+  if (window.faSfmShowButton) {
+    faSfmShow();
+  }
 }
+
+window.faSfmSetHintAutoFlip = faSfmSetHintAutoFlip;
 
 function faSfmSetAutoAction(ms, action) {
   faSfmReset();

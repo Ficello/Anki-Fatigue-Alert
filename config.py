@@ -6,6 +6,7 @@ import os
 from .logger import log, log_error
 
 _CONFIG_PATH = os.path.join(os.path.dirname(__file__), "config.json")
+_EDN_CONFIG_PATH = os.path.join(os.path.dirname(__file__), "edn_config.json")
 
 DEFAULTS = {
     "enabled": True,
@@ -41,12 +42,16 @@ DEFAULTS = {
     "sfm_separate_red_thresholds": True,   # Distinct Speed Focus timers for red (learning) vs green (review) cards
     "sfm_alert_question_sec": 0,           # Alert on question (0 = disabled)
     "sfm_auto_reveal_sec": 0,              # Auto reveal answer (0 = disabled)
+    "sfm_auto_reveal_hint_mode": False,    # Show redacted answer structure instead of flipping card
+    "sfm_hint_auto_flip_sec": 0,           # Auto flip card X seconds after hint display (0 = disabled)
     "sfm_alert_answer_sec": 15,            # Alert on reading answer (default 15s)
     "sfm_auto_action_sec": 0,              # Auto action delay (0 = disabled)
     "sfm_red_alert_question_sec": 0,       # Red card alert on question (0 = disabled)
     "sfm_red_auto_reveal_sec": 0,          # Red card auto reveal answer (0 = disabled)
+    "sfm_red_hint_auto_flip_sec": 0,       # Red card auto flip after hint (0 = disabled)
     "sfm_red_alert_answer_sec": 15,        # Red card alert on reading answer (default 15s)
     "sfm_red_auto_action_sec": 0,          # Red card auto action delay (0 = disabled)
+    "sfm_hint_notetype_rules": {},         # Per-notetype hint mode rules (fields, show_first_letter, show_divider)
     "sfm_auto_action": "again",            # "again", "good", "bury", or "none"
     "sfm_auto_skip": False,                # Start action count on question side
     "sfm_show_more_time_button": True,     # Display button in reviewer bottom bar
@@ -61,23 +66,154 @@ _RED_FALLBACK_PAIRS = (
     ("error_rate_threshold", "red_error_rate_threshold"),
     ("sfm_alert_question_sec", "sfm_red_alert_question_sec"),
     ("sfm_auto_reveal_sec", "sfm_red_auto_reveal_sec"),
+    ("sfm_hint_auto_flip_sec", "sfm_red_hint_auto_flip_sec"),
     ("sfm_alert_answer_sec", "sfm_red_alert_answer_sec"),
     ("sfm_auto_action_sec", "sfm_red_auto_action_sec"),
 )
 
 
 _CACHED_CONFIG = None
+_CACHED_EDN_CONFIG = None
+
+EDN_DEFAULTS = {
+    "enabled": True,
+    "hint_mode": {
+        "preserve_tag_coloring": True,
+        "rank_class_prefixes": ["edn-rang-"],
+        "sync_section_styles": ["borderColor", "borderImage"],
+        "sync_bar_styles": ["borderColor", "borderImage"],
+        "optional_containers": [
+            "#mnemonicsMegaContainer",
+            "#erreursFaitesMegaContainer",
+            "#infoSupplementairesMegaContainer",
+            "#cartesLieesMegaContainer",
+            "#tagsMegaContainer",
+            "#sourcesMegaContainer",
+            "#commentsMegaContainer",
+        ],
+        "utility_ids": ["flagsData", "tagsData", "errorsData"],
+    },
+}
+
+
+def merge_edn_config_with_defaults(saved: dict | None) -> dict:
+    """Merge saved EDN config with EDN_DEFAULTS, deep-merging hint_mode."""
+    merged = {
+        "enabled": EDN_DEFAULTS["enabled"],
+        "hint_mode": dict(EDN_DEFAULTS["hint_mode"]),
+    }
+    if not saved:
+        return merged
+    if "enabled" in saved:
+        merged["enabled"] = bool(saved["enabled"])
+    if isinstance(saved.get("hint_mode"), dict):
+        merged["hint_mode"].update(saved["hint_mode"])
+    return merged
+
+
+def get_edn_config(reload: bool = False) -> dict:
+    """Load edn_config.json from disk, merging with EDN_DEFAULTS."""
+    global _CACHED_EDN_CONFIG
+    if _CACHED_EDN_CONFIG is not None and not reload:
+        return _CACHED_EDN_CONFIG
+    saved = None
+    if os.path.exists(_EDN_CONFIG_PATH):
+        try:
+            with open(_EDN_CONFIG_PATH, "r", encoding="utf-8") as f:
+                saved = json.load(f)
+        except Exception as e:
+            log_error(f"Config: failed to load edn_config.json: {e}")
+    _CACHED_EDN_CONFIG = merge_edn_config_with_defaults(saved)
+    return _CACHED_EDN_CONFIG
 
 
 def merge_config_with_defaults(saved: dict | None) -> dict:
     """Merge saved config with DEFAULTS, backfilling missing red keys from green keys."""
     config = DEFAULTS.copy()
+    config["sfm_hint_notetype_rules"] = {}
     if saved:
         config.update(saved)
+        raw_rules = saved.get("sfm_hint_notetype_rules")
+        if isinstance(raw_rules, dict):
+            config["sfm_hint_notetype_rules"] = {
+                str(k): _normalize_hint_rule(v)
+                for k, v in raw_rules.items()
+                if isinstance(k, str) and isinstance(v, dict)
+            }
+        else:
+            config["sfm_hint_notetype_rules"] = {}
         for base_key, red_key in _RED_FALLBACK_PAIRS:
             if red_key not in saved and base_key in saved:
                 config[red_key] = saved[base_key]
     return config
+
+
+def _normalize_hint_rule(raw: dict | None) -> dict:
+    """Return a normalized copy of a per-notetype hint rule."""
+    rule = {
+        "fields": {},
+        "show_first_letter": False,
+        "show_divider": True,
+    }
+    if not isinstance(raw, dict):
+        return rule
+    raw_fields = raw.get("fields")
+    if isinstance(raw_fields, dict):
+        rule["fields"] = {
+            str(k): str(v)
+            for k, v in raw_fields.items()
+            if v in ("visible", "redacted", "hidden")
+        }
+    if "show_first_letter" in raw:
+        rule["show_first_letter"] = bool(raw["show_first_letter"])
+    if "show_divider" in raw:
+        rule["show_divider"] = bool(raw["show_divider"])
+    return rule
+
+
+def get_hint_notetype_rule(notetype_name: str, cfg: dict | None = None) -> dict:
+    """Return a normalized copy of the hint mode rule for a note type."""
+    source_cfg = cfg if cfg is not None else get_config()
+    rules = source_cfg.get("sfm_hint_notetype_rules")
+    if isinstance(rules, dict) and notetype_name in rules:
+        return _normalize_hint_rule(rules.get(notetype_name))
+    return _normalize_hint_rule(None)
+
+
+def update_hint_notetype_rule(
+    notetype_name: str,
+    *,
+    field_updates: dict[str, str] | None = None,
+    show_first_letter: bool | None = None,
+    show_divider: bool | None = None,
+    reset_fields: bool = False,
+) -> dict:
+    """Update and persist the hint mode rule for a note type."""
+    config = get_config()
+    rules = config.get("sfm_hint_notetype_rules")
+    if not isinstance(rules, dict):
+        rules = {}
+    else:
+        rules = {k: _normalize_hint_rule(v) for k, v in rules.items() if isinstance(v, dict)}
+
+    rule = _normalize_hint_rule(rules.get(notetype_name))
+    if reset_fields:
+        rule["fields"] = {}
+    if field_updates:
+        for fname, mode in field_updates.items():
+            if mode in ("visible", "redacted", "hidden"):
+                rule["fields"][str(fname)] = mode
+            else:
+                rule["fields"].pop(str(fname), None)
+    if show_first_letter is not None:
+        rule["show_first_letter"] = bool(show_first_letter)
+    if show_divider is not None:
+        rule["show_divider"] = bool(show_divider)
+
+    rules[notetype_name] = rule
+    config["sfm_hint_notetype_rules"] = rules
+    save_config(config)
+    return _normalize_hint_rule(rule)
 
 
 def get_config() -> dict:

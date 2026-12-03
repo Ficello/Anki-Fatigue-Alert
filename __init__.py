@@ -41,6 +41,7 @@ _fa_menu    = None   # QMenu
 _act_toggle = None   # QAction — checked state updated on toggle
 _act_sfm_toggle = None  # QAction — Speed Focus toggle
 _act_sfm_visual_toggle = None  # QAction — Animations (vignette rouge / orange) toggle
+_act_sfm_hint_toggle = None  # QAction — Mode Indice (structure caviardée) toggle
 
 
 # ------------------------------------------------------------------
@@ -300,6 +301,8 @@ def _open_settings():
                 _act_sfm_toggle.setChecked(bool(cfg.get("sfm_enabled", True)))
             if _act_sfm_visual_toggle is not None:
                 _act_sfm_visual_toggle.setChecked(bool(cfg.get("sfm_visual_enabled", True)))
+            if _act_sfm_hint_toggle is not None:
+                _act_sfm_hint_toggle.setChecked(bool(cfg.get("sfm_auto_reveal_hint_mode", False)))
     except Exception as e:
         log_error(f"__init__ _open_settings error: {e}")
 
@@ -356,12 +359,25 @@ def _toggle_sfm_visual_enabled():
     log(f"Speed Focus animations {'enabled' if new_state else 'disabled'} by user.")
 
 
+def _toggle_sfm_hint_mode():
+    """Toggle Speed Focus Hint Mode (redacted answer structure) immediately."""
+    global _act_sfm_hint_toggle
+    cfg       = get_config()
+    new_state = not cfg.get("sfm_auto_reveal_hint_mode", False)
+    set_value("sfm_auto_reveal_hint_mode", new_state)
+
+    if _act_sfm_hint_toggle is not None:
+        _act_sfm_hint_toggle.setChecked(new_state)
+
+    log(f"Speed Focus hint mode {'enabled' if new_state else 'disabled'} by user.")
+
+
 # ------------------------------------------------------------------
 # Menu setup (in mw.form.menuTools)
 # ------------------------------------------------------------------
 def _setup_tools_menu():
     """Inject Fatigue Alert entries into Anki's built-in Tools menu."""
-    global _fa_menu, _act_toggle, _act_sfm_toggle, _act_sfm_visual_toggle
+    global _fa_menu, _act_toggle, _act_sfm_toggle, _act_sfm_visual_toggle, _act_sfm_hint_toggle
     try:
         from aqt.qt import QMenu, QAction
 
@@ -393,6 +409,12 @@ def _setup_tools_menu():
         _act_sfm_visual_toggle.setChecked(cfg.get("sfm_visual_enabled", True))
         _act_sfm_visual_toggle.triggered.connect(_toggle_sfm_visual_enabled)
         _fa_menu.addAction(_act_sfm_visual_toggle)
+
+        _act_sfm_hint_toggle = QAction(tr("sfm_lbl_hint_mode"), mw)
+        _act_sfm_hint_toggle.setCheckable(True)
+        _act_sfm_hint_toggle.setChecked(cfg.get("sfm_auto_reveal_hint_mode", False))
+        _act_sfm_hint_toggle.triggered.connect(_toggle_sfm_hint_mode)
+        _fa_menu.addAction(_act_sfm_hint_toggle)
 
         _fa_menu.addSeparator()
 

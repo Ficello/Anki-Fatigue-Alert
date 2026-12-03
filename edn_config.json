@@ -1,0 +1,31 @@
+{
+  "enabled": true,
+  "hint_mode": {
+    "preserve_tag_coloring": true,
+    "rank_class_prefixes": [
+      "edn-rang-"
+    ],
+    "sync_section_styles": [
+      "borderColor",
+      "borderImage"
+    ],
+    "sync_bar_styles": [
+      "borderColor",
+      "borderImage"
+    ],
+    "optional_containers": [
+      "#mnemonicsMegaContainer",
+      "#erreursFaitesMegaContainer",
+      "#infoSupplementairesMegaContainer",
+      "#cartesLieesMegaContainer",
+      "#tagsMegaContainer",
+      "#sourcesMegaContainer",
+      "#commentsMegaContainer"
+    ],
+    "utility_ids": [
+      "flagsData",
+      "tagsData",
+      "errorsData"
+    ]
+  }
+}

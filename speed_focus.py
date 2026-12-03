@@ -11,8 +11,10 @@ Features:
   - Auto-suspend timers when typing answer, opening dialogs, or switching apps
   - Deck options override compatibility
 """
+import html
 import json
 import os
+import re
 from typing import TYPE_CHECKING, Any, Callable, List, Tuple, Union
 
 import aqt
@@ -21,7 +23,13 @@ from aqt import gui_hooks, mw
 from aqt.reviewer import Reviewer, ReviewerBottomBar
 from aqt.utils import tooltip
 
-from .config import get_config
+from .config import (
+    get_config,
+    get_edn_config,
+    get_hint_notetype_rule,
+    set_value,
+    update_hint_notetype_rule,
+)
 from .deck_utils import get_card_color_mode
 from .i18n import tr
 from .logger import log, log_error
@@ -100,11 +108,13 @@ def get_sfm_config_for_card(card: Union["Card", None]) -> dict:
     if use_red:
         alert_q = int(global_cfg.get("sfm_red_alert_question_sec", global_cfg.get("sfm_alert_question_sec", 0)))
         auto_rev = int(global_cfg.get("sfm_red_auto_reveal_sec", global_cfg.get("sfm_auto_reveal_sec", 0)))
+        hint_flip = int(global_cfg.get("sfm_red_hint_auto_flip_sec", global_cfg.get("sfm_hint_auto_flip_sec", 0)))
         alert_a = int(global_cfg.get("sfm_red_alert_answer_sec", global_cfg.get("sfm_alert_answer_sec", 15)))
         auto_act_sec = int(global_cfg.get("sfm_red_auto_action_sec", global_cfg.get("sfm_auto_action_sec", 0)))
     else:
         alert_q = int(global_cfg.get("sfm_alert_question_sec", 0))
         auto_rev = int(global_cfg.get("sfm_auto_reveal_sec", 0))
+        hint_flip = int(global_cfg.get("sfm_hint_auto_flip_sec", 0))
         alert_a = int(global_cfg.get("sfm_alert_answer_sec", 15))
         auto_act_sec = int(global_cfg.get("sfm_auto_action_sec", 0))
 
@@ -115,6 +125,8 @@ def get_sfm_config_for_card(card: Union["Card", None]) -> dict:
         "card_mode": "red" if use_red else "green",
         "alert_question_sec": alert_q,
         "auto_reveal_sec": auto_rev,
+        "auto_reveal_hint_mode": bool(global_cfg.get("sfm_auto_reveal_hint_mode", False)),
+        "hint_auto_flip_sec": hint_flip,
         "alert_answer_sec": alert_a,
         "auto_action_sec": auto_act_sec,
         "auto_action": str(global_cfg.get("sfm_auto_action", "again")).lower(),
@@ -142,6 +154,8 @@ def get_sfm_config_for_card(card: Union["Card", None]) -> dict:
                             res["alert_question_sec"] = int(deck_conf["autoAlertRed"])
                         if deck_conf.get("autoAnswerRed", 0) > 0:
                             res["auto_reveal_sec"] = int(deck_conf["autoAnswerRed"])
+                        if deck_conf.get("autoHintFlipRed", 0) > 0:
+                            res["hint_auto_flip_sec"] = int(deck_conf["autoHintFlipRed"])
                         if deck_conf.get("autoAgainRed", 0) > 0:
                             res["auto_action_sec"] = int(deck_conf["autoAgainRed"])
                         if deck_conf.get("autoAlertAnswerRed", 0) > 0:
@@ -151,6 +165,8 @@ def get_sfm_config_for_card(card: Union["Card", None]) -> dict:
                             res["alert_question_sec"] = int(deck_conf["autoAlert"])
                         if deck_conf.get("autoAnswer", 0) > 0:
                             res["auto_reveal_sec"] = int(deck_conf["autoAnswer"])
+                        if deck_conf.get("autoHintFlip", 0) > 0:
+                            res["hint_auto_flip_sec"] = int(deck_conf["autoHintFlip"])
                         if deck_conf.get("autoAgain", 0) > 0:
                             res["auto_action_sec"] = int(deck_conf["autoAgain"])
                         if deck_conf.get("autoAlertAnswer", 0) > 0:
@@ -199,12 +215,232 @@ def eval_reviewer_js(reviewer: Reviewer, js_code: str):
         log_error(f"SpeedFocus: eval_reviewer_js error: {e}")
 
 
+_RE_SCRIPT_TAG = re.compile(r"<script\b[^>]*>[\s\S]*?</script>", re.IGNORECASE)
+_RE_STYLE_TAG = re.compile(r"<style\b[^>]*>[\s\S]*?</style>", re.IGNORECASE)
+_RE_SOUND_TAG = re.compile(r"\[sound:[^\]]+\]", re.IGNORECASE)
+_RE_MEDIA_TAG = re.compile(r"<(?:audio|video)\b[^>]*>[\s\S]*?</(?:audio|video)>", re.IGNORECASE)
+_RE_MEDIA_SELF = re.compile(r"<(?:audio|video)\b[^>]*>", re.IGNORECASE)
+_RE_INLINE_EVENT = re.compile(r"""\s+on[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)""", re.IGNORECASE)
+
+
+def prepare_hint_answer_html(raw_html: str) -> str:
+    """Strip scripts, styles, audio/video media, sound tags, and inline event handlers."""
+    if not raw_html:
+        return ""
+    cleaned = _RE_SCRIPT_TAG.sub("", raw_html)
+    cleaned = _RE_STYLE_TAG.sub("", cleaned)
+    cleaned = _RE_SOUND_TAG.sub("", cleaned)
+    cleaned = _RE_MEDIA_TAG.sub("", cleaned)
+    cleaned = _RE_MEDIA_SELF.sub("", cleaned)
+    cleaned = _RE_INLINE_EVENT.sub("", cleaned)
+    return cleaned
+
+
+_RE_HIDDEN_DIV = re.compile(
+    r"""<div\b[^>]*style\s*=\s*["'][^"']*display\s*:\s*none[^"']*["'][^>]*>[\s\S]*?</div>""",
+    re.IGNORECASE,
+)
+_RE_MUSTACHE_TAG = re.compile(r"\{\{([^{}]+)\}\}")
+
+_hint_active_card_id: Union[int, None] = None
+
+
+def is_hint_active(reviewer: Union[Reviewer, None]) -> bool:
+    """Return True iff the reviewer is currently displaying the redacted hint for its card."""
+    if reviewer is None or getattr(reviewer, "state", None) != "question":
+        return False
+    card = getattr(reviewer, "card", None)
+    if card is None:
+        return False
+    return _hint_active_card_id is not None and _hint_active_card_id == getattr(card, "id", None)
+
+
+def extract_front_field_names(qfmt: str, field_names: List[str]) -> List[str]:
+    """Return field names visibly referenced on the front template (ignoring scripts/styles/display:none)."""
+    if not qfmt or not field_names:
+        return []
+    cleaned = _RE_SCRIPT_TAG.sub("", qfmt)
+    cleaned = _RE_STYLE_TAG.sub("", cleaned)
+    cleaned = _RE_HIDDEN_DIV.sub("", cleaned)
+    field_set = set(field_names)
+    found: List[str] = []
+    seen = set()
+    for match in _RE_MUSTACHE_TAG.finditer(cleaned):
+        inner = match.group(1).strip()
+        if not inner or inner[0] in ("#", "/", "^", "!"):
+            continue
+        fname = inner.split(":")[-1].strip()
+        if fname in field_set and fname not in seen:
+            seen.add(fname)
+            found.append(fname)
+    return found
+
+
+def instrument_answer_template(afmt: str, field_names: List[str]) -> str:
+    """Wrap rendered field placeholders in afmt with <span data-fa-field="..."> markers."""
+    if not afmt or not field_names:
+        return afmt or ""
+    cleaned = _RE_SCRIPT_TAG.sub("", afmt)
+    cleaned = _RE_STYLE_TAG.sub("", cleaned)
+    field_set = set(field_names)
+
+    out: List[str] = []
+    last_idx = 0
+    for match in _RE_MUSTACHE_TAG.finditer(cleaned):
+        start, end = match.span()
+        inner = match.group(1).strip()
+        if not inner or inner[0] in ("#", "/", "^", "!"):
+            continue
+        parts = inner.split(":")
+        fname = parts[-1].strip()
+        filters = [p.strip().lower() for p in parts[:-1]]
+        if fname not in field_set or "type" in filters:
+            continue
+        # Skip placeholders inside HTML tag attributes (e.g. <div data-x="{{Field}}">)
+        if cleaned.rfind("<", 0, start) > cleaned.rfind(">", 0, start):
+            continue
+        out.append(cleaned[last_idx:start])
+        escaped_name = html.escape(fname, quote=True)
+        out.append(f'<span class="fa-sfm-field-wrap" data-fa-field="{escaped_name}">{match.group(0)}</span>')
+        last_idx = end
+    out.append(cleaned[last_idx:])
+    return "".join(out)
+
+
+def get_card_notetype_metadata(card: Union["Card", None]) -> Tuple[str, List[str], List[str]]:
+    """Return (notetype_name, field_names, front_field_names) for a card."""
+    if card is None:
+        return ("", [], [])
+    try:
+        note = card.note()
+        notetype = note.note_type()
+        tmpl = card.template()
+        nt_name = str(notetype.get("name", "") or "")
+        field_names = [
+            str(f["name"])
+            for f in notetype.get("flds", [])
+            if isinstance(f, dict) and f.get("name")
+        ]
+        qfmt = str(tmpl.get("qfmt", "") or "") if isinstance(tmpl, dict) else ""
+        front_fields = extract_front_field_names(qfmt, field_names)
+        return (nt_name, field_names, front_fields)
+    except Exception:
+        return ("", [], [])
+
+
+def build_hint_answer_html(card: "Card") -> Tuple[str, str, List[str], List[str]]:
+    """Render card answer HTML with per-field markers when template metadata is available."""
+    nt_name, field_names, front_fields = get_card_notetype_metadata(card)
+    if nt_name and field_names:
+        try:
+            from anki.template import TemplateRenderContext
+
+            note = card.note()
+            notetype = note.note_type()
+            tmpl = card.template()
+            if isinstance(tmpl, dict):
+                tmpl_copy = dict(tmpl)
+                tmpl_copy["afmt"] = instrument_answer_template(str(tmpl.get("afmt", "") or ""), field_names)
+                ctx = TemplateRenderContext.from_card_layout(
+                    note, card, notetype, tmpl_copy, fill_empty=False
+                )
+                rendered = ctx.render().answer_text or ""
+                return (prepare_hint_answer_html(rendered), nt_name, field_names, front_fields)
+        except Exception as e:
+            log_error(f"SpeedFocus: instrumented hint render fallback: {e}")
+
+    try:
+        raw_html = card.answer() or ""
+    except Exception as e:
+        log_error(f"SpeedFocus: build_hint_answer_html card.answer() error: {e}")
+        raw_html = ""
+    return (prepare_hint_answer_html(raw_html), nt_name, field_names, front_fields)
+
+
+def rearm_hint_auto_flip_timer(reviewer: Reviewer):
+    """Arm or cancel the post-hint auto-flip timer based on current config."""
+    if not is_hint_active(reviewer):
+        return
+    card = getattr(reviewer, "card", None)
+    params = get_sfm_config_for_card(card)
+    flip_sec = int(params.get("hint_auto_flip_sec", 0))
+    if flip_sec > 0:
+        eval_bottom_js(
+            reviewer,
+            f"if (typeof faSfmSetHintAutoFlip === 'function') {{ faSfmSetHintAutoFlip({flip_sec * 1000}); }}",
+        )
+        if params.get("show_button"):
+            eval_bottom_js(reviewer, "if (typeof faSfmShow === 'function') { faSfmShow(); }")
+    else:
+        eval_bottom_js(
+            reviewer,
+            "if (typeof faSfmSetHintAutoFlip === 'function') { faSfmSetHintAutoFlip(0); }",
+        )
+
+
+def show_redacted_hint(reviewer: Reviewer, *, arm_auto_flip: bool = True) -> bool:
+    """Display the card answer structure with redacted text while staying in question state."""
+    global _hint_active_card_id
+    if reviewer is None or getattr(reviewer, "state", None) != "question":
+        return False
+    card = getattr(reviewer, "card", None)
+    if card is None:
+        return False
+
+    clean_html, nt_name, _field_names, front_fields = build_hint_answer_html(card)
+    rule = get_hint_notetype_rule(nt_name) if nt_name else {
+        "fields": {},
+        "show_first_letter": False,
+        "show_divider": True,
+    }
+    hint_options = {
+        "fields": rule.get("fields", {}),
+        "frontFields": front_fields,
+        "showFirstLetter": bool(rule.get("show_first_letter", False)),
+        "showDivider": bool(rule.get("show_divider", True)),
+    }
+
+    banner_js = json.dumps(tr("sfm_hint_banner"))
+    html_js = json.dumps(clean_html)
+    edn_js = json.dumps(get_edn_config())
+    opts_js = json.dumps(hint_options)
+    eval_reviewer_js(
+        reviewer,
+        f"if (typeof faSfmShowRedactedHint === 'function') {{ faSfmShowRedactedHint({html_js}, {banner_js}, {edn_js}, {opts_js}); }}",
+    )
+    _hint_active_card_id = getattr(card, "id", None)
+
+    if arm_auto_flip:
+        rearm_hint_auto_flip_timer(reviewer)
+
+    try:
+        if hasattr(reviewer, "web") and reviewer.web:
+            reviewer.web.update()
+    except Exception:
+        pass
+    return True
+
+
+def refresh_redacted_hint(reviewer: Union[Reviewer, None]) -> bool:
+    """Re-render the redacted hint immediately after a rule change without resetting timers."""
+    if not is_hint_active(reviewer):
+        return False
+    eval_reviewer_js(
+        reviewer,
+        "if (typeof faSfmClearRedactedHint === 'function') { faSfmClearRedactedHint(); }",
+    )
+    return show_redacted_hint(reviewer, arm_auto_flip=False)
+
+
 def clear_reviewer_visual(reviewer: Reviewer):
-    """Clear visual border pulse and toast banner on the reviewer webview and screen."""
+    """Clear visual border pulse, toast banner, and hint preview on the reviewer webview and screen."""
+    global _hint_active_card_id
+    _hint_active_card_id = None
     stop_screen_overlay()
     eval_reviewer_js(
         reviewer,
-        "if (typeof faSfmClearAlertVisual === 'function') { faSfmClearAlertVisual(); }",
+        "if (typeof faSfmClearAlertVisual === 'function') { faSfmClearAlertVisual(); }"
+        "if (typeof faSfmClearRedactedHint === 'function') { faSfmClearRedactedHint(); }",
     )
 
 
@@ -253,7 +489,8 @@ def set_question_timeouts(reviewer: Reviewer):
         )
         countdown_active = True
     elif reveal_sec > 0:
-        eval_bottom_js(reviewer, f"faSfmSetAutoReveal({reveal_sec * 1000});")
+        hint_mode = str(bool(params.get("auto_reveal_hint_mode", False))).lower()
+        eval_bottom_js(reviewer, f"faSfmSetAutoReveal({reveal_sec * 1000}, {hint_mode});")
         countdown_active = True
 
     if params["show_button"]:
@@ -443,6 +680,25 @@ def webview_message_handler(reviewer: Reviewer, message: str) -> bool:
             reviewer.onBuryCard()
         return True
 
+    elif sub == "auto_reveal":
+        if getattr(reviewer, "state", None) != "question" or getattr(reviewer, "card", None) is None:
+            return True
+        if params.get("auto_reveal_hint_mode", False):
+            show_redacted_hint(reviewer)
+        else:
+            reviewer._showAnswer()
+        return True
+
+    elif sub == "hint_auto_flip":
+        if is_hint_active(reviewer):
+            reviewer._showAnswer()
+        return True
+
+    elif sub == "hint_auto_flip":
+        if is_hint_active(reviewer):
+            reviewer._showAnswer()
+        return True
+
     elif sub == "typeans":
         if params["stop_on_typing"]:
             suspend_timers(reviewer)
@@ -493,7 +749,9 @@ def on_webview_will_set_content(
     hotkey = cfg.get("sfm_hotkey_more_time", "p")
 
     if isinstance(context, Reviewer):
+        edn_json = json.dumps(get_edn_config())
         script_reviewer = f"""
+        <script>window.faSfmEdnConfig = {edn_json};</script>
         <script src="/_addons/{MODULE_ADDON}/web/fa-reviewer.js"></script>
         """
         web_content.body += script_reviewer
@@ -509,6 +767,7 @@ def on_webview_will_set_content(
             window.faSfmLabelStopped = "{tr('sfm_label_stopped')}";
             window.faSfmLabelReading = "{tr('sfm_label_reading')}";
             window.faSfmLabelReveal = "{tr('sfm_label_reveal')}";
+            window.faSfmLabelHint = "{tr('sfm_label_hint')}";
         </script>
         <script src="/_addons/{MODULE_ADDON}/web/fa-bottom-bar.js"></script>
         """
@@ -570,6 +829,222 @@ def on_dialog_manager_did_open_dialog(*args, **kwargs):
         suspend_timers(mw.reviewer)
 
 
+def _format_sec_label(sec: int) -> str:
+    if sec <= 0:
+        return tr("sfm_action_none")
+    return f"{sec} {tr('unit_seconds')}"
+
+
+def _resolve_effective_field_mode(field_name: str, rule: dict, front_fields: List[str]) -> str:
+    explicit = (rule or {}).get("fields", {}).get(field_name)
+    if explicit in ("visible", "redacted", "hidden"):
+        return explicit
+    if field_name in front_fields:
+        return "hidden"
+    return "redacted"
+
+
+def _add_timing_preset_submenu(
+    parent_menu,
+    title: str,
+    config_key: str,
+    current_val: int,
+    presets: List[int],
+    reviewer: Reviewer,
+    *,
+    is_hint_flip: bool = False,
+):
+    from aqt.qt import QAction, QActionGroup, QInputDialog
+
+    sub = parent_menu.addMenu(title)
+    group = QActionGroup(sub)
+    group.setExclusive(True)
+
+    def _apply_val(val: int):
+        set_value(config_key, int(val))
+        if is_hint_flip:
+            rearm_hint_auto_flip_timer(reviewer)
+
+    for sec in presets:
+        act = QAction(_format_sec_label(sec), sub)
+        act.setCheckable(True)
+        act.setChecked(current_val == sec)
+        act.triggered.connect(lambda _checked=False, v=sec: _apply_val(v))
+        group.addAction(act)
+        sub.addAction(act)
+
+    sub.addSeparator()
+    act_custom = QAction(tr("sfm_ctx_timing_custom"), sub)
+
+    def _prompt_custom():
+        parent_win = mw if mw else None
+        val, ok = QInputDialog.getInt(
+            parent_win,
+            title,
+            tr("sfm_ctx_timing_custom_prompt"),
+            int(current_val),
+            0,
+            300,
+            1,
+        )
+        if ok:
+            _apply_val(val)
+
+    act_custom.triggered.connect(_prompt_custom)
+    sub.addAction(act_custom)
+
+
+def on_webview_will_show_context_menu(webview, menu, *args, **kwargs):
+    """Inject Hint Mode customization submenu on right-click when hint preview is active."""
+    try:
+        reviewer = getattr(mw, "reviewer", None) if mw else None
+        if reviewer is None or webview is not getattr(reviewer, "web", None):
+            return
+        if not is_hint_active(reviewer):
+            return
+
+        card = getattr(reviewer, "card", None)
+        if card is None:
+            return
+
+        from aqt.qt import QAction, QActionGroup
+
+        nt_name, field_names, front_fields = get_card_notetype_metadata(card)
+        rule = get_hint_notetype_rule(nt_name) if nt_name else {
+            "fields": {},
+            "show_first_letter": False,
+            "show_divider": True,
+        }
+
+        menu.addSeparator()
+        hint_menu = menu.addMenu(tr("sfm_ctx_menu_title"))
+
+        if nt_name:
+            act_hdr = QAction(tr("sfm_ctx_notetype_header", name=nt_name), hint_menu)
+            act_hdr.setEnabled(False)
+            hint_menu.addAction(act_hdr)
+            hint_menu.addSeparator()
+
+        if nt_name and field_names:
+            fields_menu = hint_menu.addMenu(tr("sfm_ctx_fields"))
+            mode_labels = {
+                "visible": tr("sfm_ctx_field_visible"),
+                "redacted": tr("sfm_ctx_field_redacted"),
+                "hidden": tr("sfm_ctx_field_hidden"),
+            }
+            for fname in field_names:
+                eff_mode = _resolve_effective_field_mode(fname, rule, front_fields)
+                front_tag = f" [{tr('sfm_ctx_field_on_front')}]" if fname in front_fields else ""
+                f_sub = fields_menu.addMenu(f"{fname}{front_tag} — {mode_labels[eff_mode]}")
+                f_group = QActionGroup(f_sub)
+                f_group.setExclusive(True)
+                for mode_key in ("visible", "redacted", "hidden"):
+                    act_mode = QAction(mode_labels[mode_key], f_sub)
+                    act_mode.setCheckable(True)
+                    act_mode.setChecked(eff_mode == mode_key)
+                    act_mode.triggered.connect(
+                        lambda _chk=False, fn=fname, mk=mode_key, nt=nt_name: (
+                            update_hint_notetype_rule(nt, field_updates={fn: mk}),
+                            refresh_redacted_hint(reviewer),
+                        )
+                    )
+                    f_group.addAction(act_mode)
+                    f_sub.addAction(act_mode)
+
+            fields_menu.addSeparator()
+            act_reset_fields = QAction(tr("sfm_ctx_reset_fields"), fields_menu)
+            act_reset_fields.triggered.connect(
+                lambda _chk=False, nt=nt_name: (
+                    update_hint_notetype_rule(nt, reset_fields=True),
+                    refresh_redacted_hint(reviewer),
+                )
+            )
+            fields_menu.addAction(act_reset_fields)
+
+        act_first = QAction(tr("sfm_ctx_first_letter"), hint_menu)
+        act_first.setCheckable(True)
+        act_first.setChecked(bool(rule.get("show_first_letter", False)))
+        act_first.triggered.connect(
+            lambda checked, nt=nt_name: (
+                update_hint_notetype_rule(nt, show_first_letter=checked),
+                refresh_redacted_hint(reviewer),
+            )
+        )
+        hint_menu.addAction(act_first)
+
+        act_divider = QAction(tr("sfm_ctx_show_divider"), hint_menu)
+        act_divider.setCheckable(True)
+        act_divider.setChecked(bool(rule.get("show_divider", True)))
+        act_divider.triggered.connect(
+            lambda checked, nt=nt_name: (
+                update_hint_notetype_rule(nt, show_divider=checked),
+                refresh_redacted_hint(reviewer),
+            )
+        )
+        hint_menu.addAction(act_divider)
+
+        hint_menu.addSeparator()
+
+        params = get_sfm_config_for_card(card)
+        use_red = params.get("card_mode") == "red"
+        q_key = "sfm_red_alert_question_sec" if use_red else "sfm_alert_question_sec"
+        r_key = "sfm_red_auto_reveal_sec" if use_red else "sfm_auto_reveal_sec"
+        f_key = "sfm_red_hint_auto_flip_sec" if use_red else "sfm_hint_auto_flip_sec"
+
+        timing_menu = hint_menu.addMenu(tr("sfm_ctx_timing"))
+        _add_timing_preset_submenu(
+            timing_menu,
+            tr("sfm_ctx_timing_alert_q", val=_format_sec_label(params["alert_question_sec"])),
+            q_key,
+            params["alert_question_sec"],
+            [0, 5, 10, 13, 15, 20, 30],
+            reviewer,
+        )
+        _add_timing_preset_submenu(
+            timing_menu,
+            tr("sfm_ctx_timing_reveal", val=_format_sec_label(params["auto_reveal_sec"])),
+            r_key,
+            params["auto_reveal_sec"],
+            [0, 5, 10, 15, 18, 20, 30, 45, 60],
+            reviewer,
+        )
+        _add_timing_preset_submenu(
+            timing_menu,
+            tr("sfm_ctx_timing_hint_flip", val=_format_sec_label(params.get("hint_auto_flip_sec", 0))),
+            f_key,
+            params.get("hint_auto_flip_sec", 0),
+            [0, 5, 10, 15, 20, 30, 45],
+            reviewer,
+            is_hint_flip=True,
+        )
+        timing_menu.addSeparator()
+        act_all_settings = QAction(tr("sfm_ctx_open_settings"), timing_menu)
+
+        def _open_all_settings():
+            from .settings_dialog import FatigueSettingsDialog
+            dlg = FatigueSettingsDialog(mw)
+            if dlg.exec():
+                rearm_hint_auto_flip_timer(reviewer)
+
+        act_all_settings.triggered.connect(_open_all_settings)
+        timing_menu.addAction(act_all_settings)
+
+        if nt_name:
+            hint_menu.addSeparator()
+            act_cfg_dlg = QAction(tr("sfm_ctx_open_hint_dialog"), hint_menu)
+
+            def _open_hint_dlg():
+                from .hint_config_dialog import HintConfigDialog
+                dlg = HintConfigDialog(mw, reviewer, nt_name, field_names, front_fields, card)
+                dlg.exec()
+
+            act_cfg_dlg.triggered.connect(_open_hint_dlg)
+            hint_menu.addAction(act_cfg_dlg)
+
+    except Exception as e:
+        log_error(f"SpeedFocus: on_webview_will_show_context_menu error: {e}")
+
+
 # ------------------------------------------------------------------
 # Initialization
 # ------------------------------------------------------------------
@@ -588,6 +1063,7 @@ def init_speed_focus():
 
     gui_hooks.webview_will_set_content.append(on_webview_will_set_content)
     gui_hooks.webview_did_receive_js_message.append(on_webview_did_receive_js_message)
+    gui_hooks.webview_will_show_context_menu.append(on_webview_will_show_context_menu)
     gui_hooks.reviewer_did_show_question.append(on_reviewer_did_show_question)
     gui_hooks.reviewer_did_show_answer.append(on_reviewer_did_show_answer)
     gui_hooks.reviewer_did_answer_card.append(on_reviewer_did_answer_card)

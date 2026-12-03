@@ -1,89 +1,58 @@
-<h1>Alerte Fatigue pour Anki (Fatigue Alert)</h1>
+<h1>Alerte Fatigue &amp; Speed Focus pour Anki</h1>
 
-<p style="font-size: 15px; color: #334155; line-height: 1.6;">
-  <b>Optimisez l'efficacite de vos revisions et prevenez l'epuisement cognitif.</b><br>
-  Fatigue Alert analyse en temps reel votre rythme de reponse et votre taux d'erreur par rapport a votre moyenne de reference. Lorsqu'une baisse notable de concentration est detectee, une notification discrete vous suggere le moment ideal pour faire une pause.
-</p>
+<p><b>Optimisez l'efficacité de vos révisions, prévenez l'épuisement cognitif et gardez un rythme constant grâce au cadenceur Speed Focus intégré.</b></p>
 
-<hr style="border: none; border-top: 1px solid #e2e8f0; margin: 20px 0;">
+<hr>
 
-<h2>Fonctionnement Discret et Non Intrusif</h2>
+<h2>Démarrage rapide en 30 secondes</h2>
+<ol>
+  <li>Installez le greffon (code <code>1071808091</code>) et redémarrez Anki.</li>
+  <li>Révisez normalement : l'algorithme compare en temps réel vos 5 dernières cartes à votre vitesse de référence sur 30 jours et vous alerte discrètement si votre concentration chute.</li>
+  <li>Configurez la sensibilité et le cadenceur Speed Focus dans <code>Outils &gt; Alerte Fatigue &gt; Paramètres...</code>.</li>
+</ol>
 
-<table style="width: 100%; border-collapse: separate; border-spacing: 10px; margin: 15px 0;">
-  <tr>
-    <td style="width: 33%; vertical-align: top; background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 6px; padding: 12px;">
-      <div style="font-size: 11px; font-weight: 700; color: #2563eb; margin-bottom: 4px;">ANALYSE CONTINUE</div>
-      <div style="font-weight: 700; font-size: 13px; color: #0f172a; margin-bottom: 6px;">Fenetre Glissante</div>
-      <div style="font-size: 12px; color: #475569; line-height: 1.4;">L'algorithme compare les 5 dernieres cartes avec votre vitesse de reference des 30 derniers jours (historique revlog).</div>
-    </td>
-    <td style="width: 33%; vertical-align: top; background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 6px; padding: 12px;">
-      <div style="font-size: 11px; font-weight: 700; color: #2563eb; margin-bottom: 4px;">AUCUN BLOCAGE</div>
-      <div style="font-weight: 700; font-size: 13px; color: #0f172a; margin-bottom: 6px;">Raccourcis Preserves</div>
-      <div style="font-size: 12px; color: #475569; line-height: 1.4;">L'infobulle apparait dans le coin superieur droit sans bloquer la barre d'espace ni les touches 1, 2, 3, 4.</div>
-    </td>
-    <td style="width: 33%; vertical-align: top; background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 6px; padding: 12px;">
-      <div style="font-size: 11px; font-weight: 700; color: #2563eb; margin-bottom: 4px;">AUTO-APPRENTISSAGE</div>
-      <div style="font-weight: 700; font-size: 13px; color: #0f172a; margin-bottom: 6px;">Calibrage Personnel</div>
-      <div style="font-size: 12px; color: #475569; line-height: 1.4;">Chaque reponse ajuste la sensibilite future pour eliminer les fausses alertes selon vos paquets et habitudes.</div>
-    </td>
-  </tr>
-</table>
+<hr>
 
-<hr style="border: none; border-top: 1px solid #e2e8f0; margin: 20px 0;">
+<h2>Toutes les fonctionnalités</h2>
 
-<h2>Comprendre les 3 Choix de l'Alerte</h2>
-<p style="font-size: 13px; color: #475569;">Lorsque l'infobulle s'affiche a l'ecran, trois reponses simples s'offrent a vous :</p>
+<h3>1. Détection intelligente de fatigue</h3>
 <ul>
-  <li><b>Oui - Faire une pause</b> : Valide la presence d'une fatigue cognitive et suspend temporairement votre session de revision pour vous encourager a recuperer.</li>
-  <li><b>Fatigue, mais je continue</b> : Enregistre l'etat de fatigue dans vos metriques tout en vous laissant poursuivre vos cartes sans interruption supplementaire.</li>
-  <li><b>L'algorithme se trompe</b> : Indique un faux positif. Le systeme abaisse instantanement sa sensibilite pour ne plus vous deranger inutilement lors de cette session.</li>
+  <li><b>Fenêtre glissante &amp; référence 30 jours</b> : compare en continu les 5 dernières cartes avec votre cadence historique (<code>revlog</code> sur 30 jours, ou vos 1res cartes si pas d'historique).</li>
+  <li><b>Notification non bloquante</b> : apparaît dans le coin supérieur droit sans bloquer la barre d'espace ni les touches <code>1</code>, <code>2</code>, <code>3</code>, <code>4</code>.</li>
+  <li><b>3 choix auto-apprenants</b> :
+    <ul>
+      <li><b>Oui — Faire une pause</b> : enregistre la fatigue et met en pause la séance.</li>
+      <li><b>Fatigue, mais je continue</b> : note l'état de fatigue sans vous interrompre.</li>
+      <li><b>L'algorithme se trompe</b> : signale un faux positif et abaisse immédiatement la sensibilité pour la séance.</li>
+    </ul>
+  </li>
+  <li><b>Signalement manuel d'arrêt</b> : dans <code>Outils &gt; Alerte Fatigue &gt; Signaler un arrêt pour fatigue</code>, indiquez manuellement une pause fatigue même si aucune alerte ne s'est déclenchée, afin d'affiner le modèle.</li>
 </ul>
 
-<hr style="border: none; border-top: 1px solid #e2e8f0; margin: 20px 0;">
-
-<h2>Parametres de Detection et Cadencement Speed Focus</h2>
-<p style="font-size: 13px; color: #475569;">
-  L'interface de reglages est organisee en un onglet <b>General</b> (activation, frequence et cooldown, plus l'ensemble des minuteries Speed Focus) et un onglet <b>Parametres avances</b> (seuils, fenetres d'analyse et historique revlog). Les seuils de fatigue et les minuteurs Speed Focus s'adaptent separement aux <b>cartes vertes</b> (revisions) et aux <b>cartes rouges</b> (apprentissage / reapprentissage).
-</p>
-<table style="width: 100%; border-collapse: collapse; font-size: 13px; margin: 12px 0;">
-  <tr style="background: #f1f5f9; text-align: left;">
-    <th style="padding: 8px 12px; border: 1px solid #cbd5e1;">Parametre</th>
-    <th style="padding: 8px 12px; border: 1px solid #cbd5e1;">Valeur par defaut</th>
-    <th style="padding: 8px 12px; border: 1px solid #cbd5e1;">Description fonctionnelle</th>
-  </tr>
-  <tr>
-    <td style="padding: 8px 12px; border: 1px solid #cbd5e1;"><code>min_cards_before_alert</code></td>
-    <td style="padding: 8px 12px; border: 1px solid #cbd5e1;">15 cartes</td>
-    <td style="padding: 8px 12px; border: 1px solid #cbd5e1;">Nombre minimum de cartes revues avant d'autoriser le premier declenchement.</td>
-  </tr>
-  <tr>
-    <td style="padding: 8px 12px; border: 1px solid #cbd5e1;"><code>time_ratio_threshold</code> / <code>red_time_ratio_threshold</code></td>
-    <td style="padding: 8px 12px; border: 1px solid #cbd5e1;">1.8 / 2.0</td>
-    <td style="padding: 8px 12px; border: 1px solid #cbd5e1;">Declenchement si votre temps median ralentit par rapport a la baseline (distinction cartes vertes / rouges).</td>
-  </tr>
-  <tr>
-    <td style="padding: 8px 12px; border: 1px solid #cbd5e1;"><code>error_rate_threshold</code> / <code>red_error_rate_threshold</code></td>
-    <td style="padding: 8px 12px; border: 1px solid #cbd5e1;">0.6 / 0.75</td>
-    <td style="padding: 8px 12px; border: 1px solid #cbd5e1;">Declenchement selon le taux d'echec recent (distinction cartes vertes matures / cartes rouges).</td>
-  </tr>
-  <tr>
-    <td style="padding: 8px 12px; border: 1px solid #cbd5e1;"><code>cooldown_minutes</code></td>
-    <td style="padding: 8px 12px; border: 1px solid #cbd5e1;">15 minutes</td>
-    <td style="padding: 8px 12px; border: 1px solid #cbd5e1;">Delai de repos minimal garanti entre deux alertes consecutives.</td>
-  </tr>
-  <tr>
-    <td style="padding: 8px 12px; border: 1px solid #cbd5e1;"><code>sfm_separate_red_thresholds</code></td>
-    <td style="padding: 8px 12px; border: 1px solid #cbd5e1;">true</td>
-    <td style="padding: 8px 12px; border: 1px solid #cbd5e1;">Permet de definir des minuteries Speed Focus specifiques aux cartes rouges en apprentissage.</td>
-  </tr>
-</table>
-
-<hr style="border: none; border-top: 1px solid #e2e8f0; margin: 20px 0;">
-
-<h2>Installation et Compatibilite</h2>
+<h3>2. Module Speed Focus complet (Cadenceur)</h3>
 <ul>
-  <li>Code d'installation AnkiWeb : <b>1071808091</b></li>
-  <li>Compatible avec Anki 23.10+, 24.x, 25.x+ (Qt6 et Qt5).</li>
-  <li>Adaptation automatique au mode Sombre (Dark Mode) et au mode Clair natifs d'Anki.</li>
-  <li>Traduit nativement en 17 langues avec detection automatique des preferences systeme.</li>
+  <li><b>Chronomètre en barre inférieure</b> : affiche le temps restant en temps réel pendant la révision.</li>
+  <li><b>Alertes configurables</b> : alerte sonore discrète (<code>alert.mp3</code>) et/ou animation visuelle (halo/vignette rouge sur l'énoncé, orange sur la réponse).</li>
+  <li><b>Retournement &amp; action automatiques</b> : affiche automatiquement la réponse après <i>X</i> secondes (ou activez le <b>Mode « Indice »</b> pour afficher la structure du verso avec le texte caviardé sans retourner la carte, personnalisable par clic droit pour chaque type de note : champs affichés/caviardés/masqués, 1re lettre des lignes caviardées, ligne « Indice », et retournement automatique après <i>X</i> secondes d'indice), puis déclenche une action configurable (<code>À revoir</code>, <code>Correct</code>, <code>Enfouir</code> ou aucune) ; option <code>auto_skip</code> pour démarrer le compte à rebours dès la face question.</li>
+  <li><b>Bouton &amp; raccourci « Plus de temps »</b> : prolonge ou met en pause le chronomètre (touche <code>P</code> par défaut).</li>
+  <li><b>Pauses intelligentes</b> : interrompt automatiquement le décompte lors d'une saisie clavier (<code>sfm_stop_on_typing</code>) ou à l'ouverture d'un dialogue Anki.</li>
+  <li><b>Surcharges par groupe d'options de paquet</b> : respecte les réglages spécifiques par paquet (<code>autoAlert</code>, <code>autoAnswer</code>, <code>autoAgain</code>, <code>autoAction</code>, <code>autoSkip</code>, <code>autoAlertAnswer</code>).</li>
+</ul>
+
+<h3>3. Bascules rapides dans le menu Outils</h3>
+<p>Depuis <code>Outils &gt; Alerte Fatigue</code>, activez ou désactivez en 1 clic : la détection de fatigue, le mode Speed Focus, les animations visuelles et le mode « Indice ».</p>
+
+<hr>
+
+<h2>Raccourci clavier</h2>
+<ul>
+  <li><code>P</code> (en révision) : <b>Pause / Plus de temps (Speed Focus)</b>. <i>Note :</i> si vous utilisez aussi <i>Lier les Cartes</i> (qui utilise <code>P</code> pour prévisualiser les liens), personnalisez l'une des deux touches via <i>Customize Keyboard Shortcuts Enhanced</i> (<code>353547840</code>).</li>
+</ul>
+
+<hr>
+
+<h2>Compatibilité &amp; Crédits</h2>
+<ul>
+  <li>Code AnkiWeb : <b>1071808091</b> — Anki 23.10+, 24.x, 25.x+ (Qt5 &amp; Qt6, mode clair et sombre, 17 langues).</li>
+  <li>Code source : <a href="https://github.com/Ficello/Anki-Fatigue-Alert">Ficello/Anki-Fatigue-Alert</a> — Licence MIT.</li>
 </ul>

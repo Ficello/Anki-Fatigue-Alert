@@ -8,7 +8,13 @@ from PyQt6.QtCore import QEvent
 import Anki_EDN_Fatigue_Alert.settings_dialog as sd
 import Anki_EDN_Fatigue_Alert.speed_focus as sf
 import Anki_EDN_Fatigue_Alert.analyzer as az
-from Anki_EDN_Fatigue_Alert.config import DEFAULTS, merge_config_with_defaults
+from Anki_EDN_Fatigue_Alert.config import (
+    DEFAULTS,
+    EDN_DEFAULTS,
+    get_edn_config,
+    merge_config_with_defaults,
+    merge_edn_config_with_defaults,
+)
 from Anki_EDN_Fatigue_Alert.deck_utils import get_card_color_mode
 
 
@@ -52,6 +58,7 @@ def test_dialog_initializes_all_widgets_and_tabs():
     assert dlg.spin_cooldown_cards.value() == DEFAULTS["cooldown_cards"]
     assert dlg.spin_pause_tolerance.value() == DEFAULTS["pause_tolerance_minutes"]
     assert dlg.chk_sfm_enabled.isChecked() is True
+    assert dlg.chk_sfm_hint_mode.isChecked() is False
     assert dlg.card_sfm_timers.parentWidget() is general_tab
     assert dlg.card_sfm_opts.parentWidget() is general_tab
     assert dlg.chk_sfm_separate_red.isChecked() is True
@@ -126,6 +133,7 @@ def test_sfm_toggles_and_auto_action_none():
 
     dlg.chk_sfm_enabled.setChecked(False)
     assert dlg.spin_alert_question.isEnabled() is False
+    assert dlg.chk_sfm_hint_mode.isEnabled() is False
     assert dlg.spin_auto_action_delay.isEnabled() is False
     assert dlg.edit_hotkey.isEnabled() is False
 
@@ -143,6 +151,7 @@ def test_save_and_reset_defaults():
     dlg.chk_sfm_separate_red.setChecked(False)
     dlg.spin_red_alert_question.setValue(30)
     dlg.spin_red_auto_reveal.setValue(45)
+    dlg.chk_sfm_hint_mode.setChecked(True)
     dlg.spin_red_alert_answer.setValue(25)
     dlg.spin_red_auto_action_delay.setValue(60)
     dlg.edit_hotkey.setText("K")
@@ -163,6 +172,7 @@ def test_save_and_reset_defaults():
     assert out["sfm_separate_red_thresholds"] is False
     assert out["sfm_red_alert_question_sec"] == 30
     assert out["sfm_red_auto_reveal_sec"] == 45
+    assert out["sfm_auto_reveal_hint_mode"] is True
     assert out["sfm_red_alert_answer_sec"] == 25
     assert out["sfm_red_auto_action_sec"] == 60
     assert out["sfm_hotkey_more_time"] == "k"
@@ -177,6 +187,7 @@ def test_save_and_reset_defaults():
     assert dlg.chk_sfm_separate_red.isChecked() is DEFAULTS["sfm_separate_red_thresholds"]
     assert dlg.spin_red_alert_question.value() == DEFAULTS["sfm_red_alert_question_sec"]
     assert dlg.spin_red_auto_reveal.value() == DEFAULTS["sfm_red_auto_reveal_sec"]
+    assert dlg.chk_sfm_hint_mode.isChecked() is DEFAULTS["sfm_auto_reveal_hint_mode"]
     assert dlg.spin_red_alert_answer.value() == DEFAULTS["sfm_red_alert_answer_sec"]
     assert dlg.spin_red_auto_action_delay.value() == DEFAULTS["sfm_red_auto_action_sec"]
     assert dlg.edit_hotkey.text() == DEFAULTS["sfm_hotkey_more_time"]
@@ -359,3 +370,499 @@ def test_analyzer_separate_red_vs_green_thresholds():
         assert analyzer.record(green_mature, ease=1, time_taken_sec=10.0, card_mode="green") is False
         assert analyzer.record(red_card, ease=1, time_taken_sec=10.0, card_mode="red") is False
         assert analyzer.get_stats()["error_fatigue"] is False
+
+
+def test_hint_mode_config_sanitization_and_handler():
+    raw = (
+        '<style>.x{color:red}</style>'
+        '<script>alert(1)</script>'
+        '<div onclick="toggle(\'v\')"><ul><li>Item 1</li></ul>'
+        '<table><tr><td>Cell</td></tr></table>'
+        '<span class="cloze">Secret</span></div>'
+        '[sound:test.mp3]<audio src="a.mp3" autoplay></audio><video src="v.mp4"></video>'
+    )
+    cleaned = sf.prepare_hint_answer_html(raw)
+    assert "<script" not in cleaned.lower()
+    assert "<style" not in cleaned.lower()
+    assert "[sound:" not in cleaned.lower()
+    assert "<audio" not in cleaned.lower()
+    assert "<video" not in cleaned.lower()
+    assert "onclick=" not in cleaned.lower()
+    assert "<ul><li>Item 1</li></ul>" in cleaned
+    assert "<table><tr><td>Cell</td></tr></table>" in cleaned
+    assert '<span class="cloze">Secret</span>' in cleaned
+
+    cfg_hint_off = dict(DEFAULTS, sfm_auto_reveal_hint_mode=False)
+    cfg_hint_on = dict(DEFAULTS, sfm_auto_reveal_hint_mode=True)
+    card = _make_card(queue=2, ctype=2)
+    card.answer = lambda: "<div>Front</div><hr id='answer'><ul><li>Answer point</li></ul>"
+
+    eval_calls = []
+    show_answer_calls = []
+
+    class FakeWeb:
+        def eval(self, code):
+            eval_calls.append(code)
+        def update(self):
+            pass
+
+    reviewer = SimpleNamespace(
+        state="question",
+        card=card,
+        web=FakeWeb(),
+        _showAnswer=lambda: show_answer_calls.append(True),
+    )
+
+    with patch.object(sf, "get_config", return_value=cfg_hint_off), patch.object(sf, "mw", None):
+        assert sf.get_sfm_config_for_card(card)["auto_reveal_hint_mode"] is False
+        assert sf.webview_message_handler(reviewer, "fa_sfm:auto_reveal") is True
+    assert len(show_answer_calls) == 1
+    assert len(eval_calls) == 0
+
+    with patch.object(sf, "get_config", return_value=cfg_hint_on), patch.object(sf, "mw", None):
+        assert sf.get_sfm_config_for_card(card)["auto_reveal_hint_mode"] is True
+        assert sf.webview_message_handler(reviewer, "fa_sfm:auto_reveal") is True
+    assert len(show_answer_calls) == 1
+    assert len(eval_calls) == 1
+    assert "faSfmShowRedactedHint" in eval_calls[0]
+    assert "Answer point" in eval_calls[0]
+
+    # When already in answer state, auto_reveal is a no-op
+    reviewer.state = "answer"
+    with patch.object(sf, "get_config", return_value=cfg_hint_on), patch.object(sf, "mw", None):
+        assert sf.webview_message_handler(reviewer, "fa_sfm:auto_reveal") is True
+    assert len(show_answer_calls) == 1
+    assert len(eval_calls) == 1
+
+
+def test_edn_config_loading_and_hint_injection():
+    merged = merge_edn_config_with_defaults({"hint_mode": {"preserve_tag_coloring": False}})
+    assert merged["enabled"] is True
+    assert merged["hint_mode"]["preserve_tag_coloring"] is False
+    assert merged["hint_mode"]["rank_class_prefixes"] == EDN_DEFAULTS["hint_mode"]["rank_class_prefixes"]
+
+    disk_cfg = get_edn_config(reload=True)
+    assert disk_cfg["enabled"] is True
+    assert disk_cfg["hint_mode"]["preserve_tag_coloring"] is True
+    assert "edn-rang-" in disk_cfg["hint_mode"]["rank_class_prefixes"]
+
+    eval_calls = []
+
+    class FakeWeb:
+        def eval(self, code):
+            eval_calls.append(code)
+        def update(self):
+            pass
+
+    card = _make_card(queue=2, ctype=2)
+    card.answer = lambda: '<div class="section"><div class="bar"></div><div id="verso">Réponse</div></div>'
+    reviewer = SimpleNamespace(state="question", card=card, web=FakeWeb())
+
+    assert sf.show_redacted_hint(reviewer) is True
+    assert len(eval_calls) == 1
+    assert '"preserve_tag_coloring": true' in eval_calls[0]
+
+
+def test_hint_auto_flip_config_and_settings_dialog():
+    assert DEFAULTS["sfm_hint_auto_flip_sec"] == 0
+    assert DEFAULTS["sfm_red_hint_auto_flip_sec"] == 0
+
+    merged = merge_config_with_defaults({"sfm_hint_auto_flip_sec": 12})
+    assert merged["sfm_red_hint_auto_flip_sec"] == 12
+
+    dlg = _make_dialog({"sfm_enabled": True, "sfm_auto_reveal_hint_mode": False, "sfm_separate_red_thresholds": True})
+    assert dlg.spin_hint_auto_flip.isEnabled() is False
+    assert dlg.spin_red_hint_auto_flip.isEnabled() is False
+
+    dlg.chk_sfm_hint_mode.setChecked(True)
+    assert dlg.spin_hint_auto_flip.isEnabled() is True
+    assert dlg.spin_red_hint_auto_flip.isEnabled() is True
+
+    dlg.spin_hint_auto_flip.setValue(9)
+    dlg.spin_red_hint_auto_flip.setValue(14)
+    saved = []
+    with patch.object(sd, "get_config", return_value=dict(DEFAULTS)), \
+         patch.object(sd, "save_config", side_effect=saved.append):
+        dlg._save()
+    assert saved[0]["sfm_hint_auto_flip_sec"] == 9
+    assert saved[0]["sfm_red_hint_auto_flip_sec"] == 14
+
+    dlg._reset_defaults()
+    assert dlg.spin_hint_auto_flip.value() == 0
+    assert dlg.spin_red_hint_auto_flip.value() == 0
+
+
+def test_hint_notetype_rules_config():
+    import Anki_EDN_Fatigue_Alert.config as cfg_mod
+
+    state = dict(DEFAULTS)
+    with patch.object(cfg_mod, "get_config", side_effect=lambda: state), \
+         patch.object(cfg_mod, "save_config", side_effect=lambda c: state.update(c)):
+        default_rule = cfg_mod.get_hint_notetype_rule("Basique-EDN")
+        assert default_rule == {"fields": {}, "show_first_letter": False, "show_divider": True}
+
+        updated = cfg_mod.update_hint_notetype_rule(
+            "Basique-EDN",
+            field_updates={"Mnemonics": "visible", "Verso": "redacted"},
+            show_first_letter=True,
+            show_divider=False,
+        )
+        assert updated["fields"] == {"Mnemonics": "visible", "Verso": "redacted"}
+        assert updated["show_first_letter"] is True
+        assert updated["show_divider"] is False
+
+        reset = cfg_mod.update_hint_notetype_rule("Basique-EDN", reset_fields=True)
+        assert reset["fields"] == {}
+        assert reset["show_first_letter"] is True
+        assert reset["show_divider"] is False
+
+
+def test_instrument_answer_template_and_front_fields():
+    qfmt = (
+        '<div id="recto">{{Recto}}</div>'
+        '<div style="display:none;" id="errorsData">{{Erreurs faites}}</div>'
+        '<script>var x = "{{Tags}}";</script>'
+    )
+    front_fields = sf.extract_front_field_names(qfmt, ["Recto", "Verso", "Erreurs faites", "Tags"])
+    assert front_fields == ["Recto"]
+
+    afmt = (
+        '<div data-title="{{Recto}}">{{Recto}}</div>'
+        '<div>{{Verso}}</div>'
+        '<div>{{cloze:Texte}}</div>'
+        '<div>{{type:Verso}}</div>'
+        '{{#Mnemonics}}<div>{{Mnemonics}}</div>{{/Mnemonics}}'
+        '<script>var y = "{{Verso}}";</script>'
+    )
+    inst = sf.instrument_answer_template(afmt, ["Recto", "Verso", "Texte", "Mnemonics"])
+    assert 'data-title="{{Recto}}"' in inst
+    assert '<span class="fa-sfm-field-wrap" data-fa-field="Verso">{{Verso}}</span>' in inst
+    assert '<span class="fa-sfm-field-wrap" data-fa-field="Texte">{{cloze:Texte}}</span>' in inst
+    assert '<span class="fa-sfm-field-wrap" data-fa-field="Mnemonics">{{Mnemonics}}</span>' in inst
+    assert 'data-fa-field="Verso">{{type:Verso}}' not in inst
+    assert "<script" not in inst
+
+
+def test_hint_auto_flip_timer_and_handler():
+    cfg = dict(DEFAULTS, sfm_auto_reveal_hint_mode=True, sfm_hint_auto_flip_sec=10, sfm_show_more_time_button=True)
+    card = _make_card(queue=2, ctype=2, cid=42)
+    card.answer = lambda: "<div>Front</div><hr id='answer'><div>Back</div>"
+
+    rev_evals = []
+    bot_evals = []
+    flips = []
+
+    class FakeWeb:
+        def eval(self, code):
+            rev_evals.append(code)
+        def update(self):
+            pass
+
+    class FakeBotWeb:
+        def eval(self, code):
+            bot_evals.append(code)
+
+    reviewer = SimpleNamespace(
+        state="question",
+        card=card,
+        web=FakeWeb(),
+        bottom=SimpleNamespace(web=FakeBotWeb()),
+        _showAnswer=lambda: flips.append(True),
+    )
+
+    with patch.object(sf, "get_config", return_value=cfg), patch.object(sf, "mw", None):
+        assert sf.show_redacted_hint(reviewer) is True
+        assert sf.is_hint_active(reviewer) is True
+        assert any("faSfmSetHintAutoFlip(10000)" in c for c in bot_evals)
+        assert sf.webview_message_handler(reviewer, "fa_sfm:hint_auto_flip") is True
+        assert len(flips) == 1
+
+        sf.clear_reviewer_visual(reviewer)
+        assert sf.is_hint_active(reviewer) is False
+        assert sf.webview_message_handler(reviewer, "fa_sfm:hint_auto_flip") is True
+        assert len(flips) == 1
+
+
+def test_context_menu_on_hint_page():
+    from PyQt6.QtWidgets import QMenu
+
+    card = _make_card(queue=2, ctype=2, cid=77)
+    note = SimpleNamespace(
+        note_type=lambda: {
+            "name": "Basique-EDN",
+            "flds": [{"name": "Recto"}, {"name": "Verso"}, {"name": "Mnemonics"}],
+        }
+    )
+    card.note = lambda: note
+    card.template = lambda: {"qfmt": "<div>{{Recto}}</div>", "afmt": "<div>{{Verso}}</div>"}
+    card.answer = lambda: "<div>Front</div><hr id='answer'><div>Back</div>"
+
+    class FakeWeb:
+        def eval(self, _code):
+            pass
+        def update(self):
+            pass
+
+    web = FakeWeb()
+    reviewer = SimpleNamespace(state="question", card=card, web=web, bottom=SimpleNamespace(web=FakeWeb()))
+    fake_mw = SimpleNamespace(reviewer=reviewer)
+
+    with patch.object(sf, "mw", fake_mw):
+        sf._hint_active_card_id = None
+        menu_inactive = QMenu()
+        sf.on_webview_will_show_context_menu(web, menu_inactive)
+        assert len(menu_inactive.actions()) == 0
+
+        sf._hint_active_card_id = 77
+        menu_active = QMenu()
+        sf.on_webview_will_show_context_menu(web, menu_active)
+        titles = [a.text() for a in menu_active.actions() if not a.isSeparator()]
+        assert any("Mode Indice" in t or "Hint Mode" in t for t in titles)
+
+
+def _get_hint_radio(dlg, fname: str, mode: str):
+    for btn in dlg.field_groups[fname].buttons():
+        if btn.property("modeKey") == mode:
+            return btn
+    raise AssertionError(f"Radio button not found for {fname!r} mode={mode!r}")
+
+
+def test_hint_config_dialog_save_and_reset():
+    import Anki_EDN_Fatigue_Alert.hint_config_dialog as hcd
+
+    card = _make_card(queue=2, ctype=2, cid=88)
+    state = dict(DEFAULTS)
+    refreshes = []
+    rearms = []
+
+    with patch.object(hcd, "get_hint_notetype_rule", return_value={"fields": {"Verso": "redacted"}, "show_first_letter": False, "show_divider": True}), \
+         patch.object(hcd, "get_sfm_config_for_card", return_value={"card_mode": "green", "alert_question_sec": 13, "auto_reveal_sec": 18, "hint_auto_flip_sec": 0}), \
+         patch.object(hcd, "is_dark_theme", return_value=False):
+        dlg = hcd.HintConfigDialog(None, SimpleNamespace(), "Basique-EDN", ["Recto", "Verso", "Mnemonics"], ["Recto"], card)
+
+    assert _get_hint_radio(dlg, "Recto", "hidden").isChecked() is True
+    assert _get_hint_radio(dlg, "Verso", "redacted").isChecked() is True
+    assert dlg.chk_first_letter.isChecked() is False
+    assert dlg.chk_show_divider.isChecked() is True
+
+    _get_hint_radio(dlg, "Mnemonics", "visible").setChecked(True)
+    dlg.chk_first_letter.setChecked(True)
+    dlg.chk_show_divider.setChecked(False)
+    dlg.spin_hint_flip.setValue(12)
+
+    saved_rules = []
+    with patch.object(hcd, "update_hint_notetype_rule", side_effect=lambda *a, **kw: saved_rules.append((a, kw))), \
+         patch.object(hcd, "get_config", return_value=state), \
+         patch.object(hcd, "save_config", side_effect=lambda c: state.update(c)), \
+         patch.object(hcd, "refresh_redacted_hint", side_effect=lambda r: refreshes.append(r)), \
+         patch.object(hcd, "rearm_hint_auto_flip_timer", side_effect=lambda r: rearms.append(r)):
+        dlg._save()
+
+    assert len(saved_rules) == 1
+    assert saved_rules[0][1]["field_updates"]["Mnemonics"] == "visible"
+    assert saved_rules[0][1]["show_first_letter"] is True
+    assert saved_rules[0][1]["show_divider"] is False
+    assert state["sfm_hint_auto_flip_sec"] == 12
+    assert len(refreshes) == 1
+    assert len(rearms) == 1
+
+    dlg._reset_fields()
+    assert dlg.chk_first_letter.isChecked() is False
+    assert dlg.chk_show_divider.isChecked() is True
+    assert _get_hint_radio(dlg, "Recto", "hidden").isChecked() is True
+    assert _get_hint_radio(dlg, "Mnemonics", "redacted").isChecked() is True
+
+
+def test_hint_notetype_rules_and_auto_flip_config():
+    import Anki_EDN_Fatigue_Alert.config as cfg_mod
+
+    # Defaults: show_first_letter=False, show_divider=True, empty fields
+    default_rule = cfg_mod.get_hint_notetype_rule("Basique-EDN", cfg={"sfm_hint_notetype_rules": {}})
+    assert default_rule["fields"] == {}
+    assert default_rule["show_first_letter"] is False
+    assert default_rule["show_divider"] is True
+
+    # Red fallback migration includes sfm_hint_auto_flip_sec
+    migrated = merge_config_with_defaults({"sfm_hint_auto_flip_sec": 12})
+    assert migrated["sfm_red_hint_auto_flip_sec"] == 12
+
+    # update_hint_notetype_rule persists field modes, first letter, divider, and reset_fields
+    saved = []
+    mem_cfg = dict(DEFAULTS, sfm_hint_notetype_rules={})
+    with patch.object(cfg_mod, "get_config", side_effect=lambda: mem_cfg), \
+         patch.object(cfg_mod, "save_config", side_effect=lambda c: saved.append(dict(c))):
+        r1 = cfg_mod.update_hint_notetype_rule(
+            "Basique-EDN",
+            field_updates={"Mnemonics": "visible", "Verso": "redacted"},
+            show_first_letter=True,
+            show_divider=False,
+        )
+        assert r1["fields"] == {"Mnemonics": "visible", "Verso": "redacted"}
+        assert r1["show_first_letter"] is True
+        assert r1["show_divider"] is False
+
+        r2 = cfg_mod.update_hint_notetype_rule("Basique-EDN", reset_fields=True)
+        assert r2["fields"] == {}
+        assert r2["show_first_letter"] is True
+        assert r2["show_divider"] is False
+    assert len(saved) == 2
+
+
+def test_template_instrumentation_and_front_field_extraction():
+    qfmt = (
+        '<div id="recto">{{Recto}}</div>'
+        '<div style="display:none;" id="errorsData">{{Erreurs faites}}</div>'
+        '<script>var x = "{{Tags}}";</script>'
+    )
+    fields = ["Recto", "Verso", "Mnemonics", "Erreurs faites"]
+    front = sf.extract_front_field_names(qfmt, fields)
+    assert front == ["Recto"]
+
+    afmt = (
+        '<div class="section" data-name="{{Recto}}">{{Recto}}</div>'
+        '<div id="verso">{{Verso}}</div>'
+        '<div>{{type:Verso}}</div>'
+        '<div>{{cloze:Mnemonics}}</div>'
+        '<script>var y = "{{Verso}}";</script>'
+    )
+    inst = sf.instrument_answer_template(afmt, fields)
+    assert '<span class="fa-sfm-field-wrap" data-fa-field="Recto">{{Recto}}</span>' in inst
+    assert '<span class="fa-sfm-field-wrap" data-fa-field="Verso">{{Verso}}</span>' in inst
+    assert '<span class="fa-sfm-field-wrap" data-fa-field="Mnemonics">{{cloze:Mnemonics}}</span>' in inst
+    # Attribute and type: and script must NOT be wrapped
+    assert 'data-name="{{Recto}}"' in inst
+    assert '<div>{{type:Verso}}</div>' in inst
+    assert 'var y = "{{Verso}}"' not in inst
+
+
+def test_hint_auto_flip_timer_and_handler():
+    cfg_flip = dict(DEFAULTS, sfm_auto_reveal_hint_mode=True, sfm_hint_auto_flip_sec=9)
+    card = _make_card(queue=2, ctype=2, cid=42)
+    card.answer = lambda: "<div>Front</div><hr id='answer'><div>Back</div>"
+
+    eval_rev = []
+    eval_bot = []
+    flip_calls = []
+
+    class FakeWeb:
+        def eval(self, code):
+            eval_rev.append(code)
+        def update(self):
+            pass
+
+    class FakeBotWeb:
+        def eval(self, code):
+            eval_bot.append(code)
+
+    reviewer = SimpleNamespace(
+        state="question",
+        card=card,
+        web=FakeWeb(),
+        bottom=SimpleNamespace(web=FakeBotWeb()),
+        _showAnswer=lambda: flip_calls.append(True),
+    )
+
+    with patch.object(sf, "get_config", return_value=cfg_flip), patch.object(sf, "mw", None):
+        assert sf.show_redacted_hint(reviewer) is True
+        assert sf.is_hint_active(reviewer) is True
+        assert any("faSfmSetHintAutoFlip(9000)" in c for c in eval_bot)
+        assert sf.webview_message_handler(reviewer, "fa_sfm:hint_auto_flip") is True
+        assert len(flip_calls) == 1
+
+        # Clearing visual deactivates hint so hint_auto_flip is ignored
+        sf.clear_reviewer_visual(reviewer)
+        assert sf.is_hint_active(reviewer) is False
+        assert sf.webview_message_handler(reviewer, "fa_sfm:hint_auto_flip") is True
+        assert len(flip_calls) == 1
+
+
+def test_hint_context_menu_and_hint_dialog():
+    from PyQt6.QtWidgets import QMenu
+    import Anki_EDN_Fatigue_Alert.hint_config_dialog as hcd
+
+    card = _make_card(queue=2, ctype=2, cid=99)
+    note = SimpleNamespace(
+        note_type=lambda: {
+            "name": "Basique-EDN",
+            "flds": [{"name": "Recto"}, {"name": "Verso"}, {"name": "Mnemonics"}],
+        }
+    )
+    card.note = lambda: note
+    card.template = lambda: {"qfmt": "<div>{{Recto}}</div>", "afmt": "<div>{{Verso}}{{Mnemonics}}</div>"}
+    card.answer = lambda: "<div>{{Recto}}</div><hr id='answer'><div>Back</div>"
+
+    class FakeWeb:
+        def eval(self, _code):
+            pass
+        def update(self):
+            pass
+
+    reviewer = SimpleNamespace(
+        state="question",
+        card=card,
+        web=FakeWeb(),
+        bottom=SimpleNamespace(web=FakeWeb()),
+    )
+    fake_mw = SimpleNamespace(reviewer=reviewer, col=None)
+    cfg_test = dict(DEFAULTS, sfm_auto_reveal_hint_mode=True, sfm_hint_notetype_rules={})
+
+    with patch.object(sf, "mw", fake_mw), patch.object(sf, "get_config", return_value=cfg_test):
+        # Not active yet -> menu untouched
+        m_inactive = QMenu()
+        sf._hint_active_card_id = None
+        sf.on_webview_will_show_context_menu(reviewer.web, m_inactive)
+        assert len(m_inactive.actions()) == 0
+
+        # Active -> submenu added
+        sf._hint_active_card_id = 99
+        m_active = QMenu()
+        sf.on_webview_will_show_context_menu(reviewer.web, m_active)
+        submenus = [a.menu() for a in m_active.actions() if a.menu() is not None]
+        assert len(submenus) == 1
+        sf._hint_active_card_id = None
+
+    # HintConfigDialog init, edit, save
+    saved_cfgs = []
+    saved_rules = []
+    with patch.object(hcd, "get_hint_notetype_rule", return_value={"fields": {}, "show_first_letter": False, "show_divider": True}), \
+         patch.object(hcd, "get_sfm_config_for_card", return_value={"card_mode": "green", "alert_question_sec": 13, "auto_reveal_sec": 18, "hint_auto_flip_sec": 0}), \
+         patch.object(hcd, "is_dark_theme", return_value=False), \
+         patch.object(hcd, "get_config", return_value=dict(DEFAULTS)), \
+         patch.object(hcd, "save_config", side_effect=saved_cfgs.append), \
+         patch.object(hcd, "update_hint_notetype_rule", side_effect=lambda nt, **kw: saved_rules.append((nt, kw))), \
+         patch.object(hcd, "refresh_redacted_hint"), \
+         patch.object(hcd, "rearm_hint_auto_flip_timer"):
+        dlg = hcd.HintConfigDialog(None, reviewer, "Basique-EDN", ["Recto", "Verso", "Mnemonics"], ["Recto"], card)
+        _get_hint_radio(dlg, "Mnemonics", "visible").setChecked(True)
+        dlg.chk_first_letter.setChecked(True)
+        dlg.chk_show_divider.setChecked(False)
+        dlg.spin_hint_flip.setValue(14)
+        dlg._save()
+
+    assert len(saved_rules) == 1
+    assert saved_rules[0][0] == "Basique-EDN"
+    assert saved_rules[0][1]["field_updates"]["Mnemonics"] == "visible"
+    assert saved_rules[0][1]["show_first_letter"] is True
+    assert saved_rules[0][1]["show_divider"] is False
+    assert saved_cfgs[0]["sfm_hint_auto_flip_sec"] == 14
+
+
+def test_settings_dialog_hint_auto_flip_save_and_reset():
+    saved_payloads = []
+    initial = dict(DEFAULTS, sfm_auto_reveal_hint_mode=True)
+    dlg = _make_dialog(initial)
+    assert dlg.spin_hint_auto_flip.isEnabled() is True
+    assert dlg.spin_red_hint_auto_flip.isEnabled() is True
+
+    dlg.spin_hint_auto_flip.setValue(12)
+    dlg.spin_red_hint_auto_flip.setValue(16)
+    with patch.object(sd, "get_config", return_value=dict(initial)), \
+         patch.object(sd, "save_config", side_effect=saved_payloads.append):
+        dlg._save()
+
+    assert saved_payloads[0]["sfm_hint_auto_flip_sec"] == 12
+    assert saved_payloads[0]["sfm_red_hint_auto_flip_sec"] == 16
+
+    dlg._reset_defaults()
+    assert dlg.spin_hint_auto_flip.value() == DEFAULTS["sfm_hint_auto_flip_sec"]
+    assert dlg.spin_red_hint_auto_flip.value() == DEFAULTS["sfm_red_hint_auto_flip_sec"]
