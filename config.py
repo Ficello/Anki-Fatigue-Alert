@@ -41,14 +41,13 @@ DEFAULTS = {
     "sfm_visual_enabled": True,            # Option to enable or disable visual animations (red/orange vignette)
     "sfm_separate_red_thresholds": True,   # Distinct Speed Focus timers for red (learning) vs green (review) cards
     "sfm_alert_question_sec": 0,           # Alert on question (0 = disabled)
-    "sfm_auto_reveal_sec": 0,              # Auto reveal answer (0 = disabled)
-    "sfm_auto_reveal_hint_mode": False,    # Show redacted answer structure instead of flipping card
-    "sfm_hint_auto_flip_sec": 0,           # Auto flip card X seconds after hint display (0 = disabled)
+    "sfm_hint_sec": 10,                    # Show redacted hint after X seconds on question (0 = disabled)
+    "sfm_auto_reveal_sec": 25,             # Auto flip / reveal answer after Y seconds on question (0 = disabled)
     "sfm_alert_answer_sec": 15,            # Alert on reading answer (default 15s)
     "sfm_auto_action_sec": 0,              # Auto action delay (0 = disabled)
     "sfm_red_alert_question_sec": 0,       # Red card alert on question (0 = disabled)
-    "sfm_red_auto_reveal_sec": 0,          # Red card auto reveal answer (0 = disabled)
-    "sfm_red_hint_auto_flip_sec": 0,       # Red card auto flip after hint (0 = disabled)
+    "sfm_red_hint_sec": 10,                # Red card show redacted hint after X seconds (0 = disabled)
+    "sfm_red_auto_reveal_sec": 25,         # Red card auto flip / reveal answer after Y seconds (0 = disabled)
     "sfm_red_alert_answer_sec": 15,        # Red card alert on reading answer (default 15s)
     "sfm_red_auto_action_sec": 0,          # Red card auto action delay (0 = disabled)
     "sfm_hint_notetype_rules": {},         # Per-notetype hint mode rules (fields, show_first_letter, show_divider)
@@ -65,8 +64,8 @@ _RED_FALLBACK_PAIRS = (
     ("time_ratio_threshold", "red_time_ratio_threshold"),
     ("error_rate_threshold", "red_error_rate_threshold"),
     ("sfm_alert_question_sec", "sfm_red_alert_question_sec"),
+    ("sfm_hint_sec", "sfm_red_hint_sec"),
     ("sfm_auto_reveal_sec", "sfm_red_auto_reveal_sec"),
-    ("sfm_hint_auto_flip_sec", "sfm_red_hint_auto_flip_sec"),
     ("sfm_alert_answer_sec", "sfm_red_alert_answer_sec"),
     ("sfm_auto_action_sec", "sfm_red_auto_action_sec"),
 )
@@ -128,12 +127,43 @@ def get_edn_config(reload: bool = False) -> dict:
 
 
 def merge_config_with_defaults(saved: dict | None) -> dict:
-    """Merge saved config with DEFAULTS, backfilling missing red keys from green keys."""
+    """Merge saved config with DEFAULTS, migrating legacy hint keys and backfilling missing red keys."""
     config = DEFAULTS.copy()
     config["sfm_hint_notetype_rules"] = {}
     if saved:
-        config.update(saved)
-        raw_rules = saved.get("sfm_hint_notetype_rules")
+        migrated = dict(saved)
+        legacy_hint_mode = migrated.pop("sfm_auto_reveal_hint_mode", None)
+        legacy_flip = migrated.pop("sfm_hint_auto_flip_sec", None)
+        legacy_red_flip = migrated.pop("sfm_red_hint_auto_flip_sec", None)
+        migrated.pop("_last_sfm_hint_sec", None)
+
+        if "sfm_hint_sec" not in migrated and legacy_hint_mode is not None:
+            old_rev = int(migrated.get("sfm_auto_reveal_sec", 0) or 0)
+            old_flip = int(legacy_flip or 0)
+            if legacy_hint_mode:
+                migrated["sfm_hint_sec"] = old_rev
+                migrated["sfm_auto_reveal_sec"] = (old_rev + old_flip) if (old_rev > 0 and old_flip > 0) else 0
+            else:
+                migrated["sfm_hint_sec"] = 0
+
+        if "sfm_red_hint_sec" not in migrated and legacy_hint_mode is not None:
+            if "sfm_red_auto_reveal_sec" in migrated or legacy_red_flip is not None:
+                old_red_rev = int(
+                    migrated.get("sfm_red_auto_reveal_sec", saved.get("sfm_auto_reveal_sec", 0)) or 0
+                )
+                old_red_flip = int(
+                    legacy_red_flip if legacy_red_flip is not None else (legacy_flip or 0)
+                )
+                if legacy_hint_mode:
+                    migrated["sfm_red_hint_sec"] = old_red_rev
+                    migrated["sfm_red_auto_reveal_sec"] = (
+                        (old_red_rev + old_red_flip) if (old_red_rev > 0 and old_red_flip > 0) else 0
+                    )
+                else:
+                    migrated["sfm_red_hint_sec"] = 0
+
+        config.update(migrated)
+        raw_rules = migrated.get("sfm_hint_notetype_rules")
         if isinstance(raw_rules, dict):
             config["sfm_hint_notetype_rules"] = {
                 str(k): _normalize_hint_rule(v)
@@ -143,8 +173,8 @@ def merge_config_with_defaults(saved: dict | None) -> dict:
         else:
             config["sfm_hint_notetype_rules"] = {}
         for base_key, red_key in _RED_FALLBACK_PAIRS:
-            if red_key not in saved and base_key in saved:
-                config[red_key] = saved[base_key]
+            if red_key not in migrated and base_key in migrated:
+                config[red_key] = migrated[base_key]
     return config
 
 

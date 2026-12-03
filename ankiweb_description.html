@@ -8,8 +8,12 @@
 <ol>
   <li>Installez le greffon (code <code>1071808091</code>) et redémarrez Anki.</li>
   <li>Révisez normalement : l'algorithme compare en temps réel vos 5 dernières cartes à votre vitesse de référence sur 30 jours et vous alerte discrètement si votre concentration chute.</li>
-  <li>Configurez la sensibilité et le cadenceur Speed Focus dans <code>Outils &gt; Alerte Fatigue &gt; Paramètres...</code>.</li>
+  <li>Configurez la sensibilité, le cadenceur <b>Speed Focus</b> et le <b>Mode « Indice »</b> dans <code>Outils &gt; Alerte Fatigue &gt; Paramètres...</code>.</li>
 </ol>
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/Ficello/Anki-Fatigue-Alert/main/docs/images/alert_dark_light.png" alt="Alerte Fatigue en mode clair et sombre" width="700">
+</p>
 
 <hr>
 
@@ -33,13 +37,26 @@
 <ul>
   <li><b>Chronomètre en barre inférieure</b> : affiche le temps restant en temps réel pendant la révision.</li>
   <li><b>Alertes configurables</b> : alerte sonore discrète (<code>alert.mp3</code>) et/ou animation visuelle (halo/vignette rouge sur l'énoncé, orange sur la réponse).</li>
-  <li><b>Retournement &amp; action automatiques</b> : affiche automatiquement la réponse après <i>X</i> secondes (ou activez le <b>Mode « Indice »</b> pour afficher la structure du verso avec le texte caviardé sans retourner la carte, personnalisable par clic droit pour chaque type de note : champs affichés/caviardés/masqués, 1re lettre des lignes caviardées, ligne « Indice », et retournement automatique après <i>X</i> secondes d'indice), puis déclenche une action configurable (<code>À revoir</code>, <code>Correct</code>, <code>Enfouir</code> ou aucune) ; option <code>auto_skip</code> pour démarrer le compte à rebours dès la face question.</li>
+  <li><b>Indice, retournement &amp; action automatiques</b> : deux minuteries indépendantes sur la question — <b>Afficher l'indice après</b> (par défaut 10 s, <code>0</code> = désactivé) et <b>Afficher la réponse après</b> (par défaut 25 s, <code>0</code> = désactivé) — suivies d'une action configurable (<code>À revoir</code>, <code>Correct</code>, <code>Enfouir</code> ou aucune) ; option <code>auto_skip</code> pour démarrer le compte à rebours dès la face question.</li>
   <li><b>Bouton &amp; raccourci « Plus de temps »</b> : prolonge ou met en pause le chronomètre (touche <code>P</code> par défaut).</li>
   <li><b>Pauses intelligentes</b> : interrompt automatiquement le décompte lors d'une saisie clavier (<code>sfm_stop_on_typing</code>) ou à l'ouverture d'un dialogue Anki.</li>
-  <li><b>Surcharges par groupe d'options de paquet</b> : respecte les réglages spécifiques par paquet (<code>autoAlert</code>, <code>autoAnswer</code>, <code>autoAgain</code>, <code>autoAction</code>, <code>autoSkip</code>, <code>autoAlertAnswer</code>).</li>
+  <li><b>Surcharges par groupe d'options de paquet</b> : respecte les réglages spécifiques par paquet (<code>autoAlert</code>, <code>autoHint</code>, <code>autoAnswer</code>, <code>autoAgain</code>, <code>autoAction</code>, <code>autoSkip</code>, <code>autoAlertAnswer</code>).</li>
 </ul>
 
-<h3>3. Bascules rapides dans le menu Outils</h3>
+<h3>3. Mode « Indice » — Caviardage structuré du verso</h3>
+<ul>
+  <li><b>Activation directe par délai</b> : réglez <b>Afficher l'indice après</b> (<i>X</i> secondes) pour afficher la charpente du verso avec le texte caviardé sans retourner la carte (<code>0</code> = désactivé).</li>
+  <li><b>Configuration par type de note (clic droit)</b> : choisissez champ par champ ce qui est <i>affiché</i>, <i>caviardé</i> ou <i>masqué</i>, et ajustez directement les règles de temps.</li>
+  <li><b>Aide progressive</b> : option pour afficher la <b>1re lettre</b> de chaque ligne caviardée, séparateur visuel « Indice », et retournement automatique indépendant via <b>Afficher la réponse après</b> (<i>Y</i> secondes).</li>
+</ul>
+<p align="center">
+  <img src="https://raw.githubusercontent.com/Ficello/Anki-Fatigue-Alert/main/docs/images/hint_mode_preview.png" alt="Aperçu du Mode Indice (verso caviardé avec 1re lettre)" width="680">
+</p>
+<p align="center">
+  <img src="https://raw.githubusercontent.com/Ficello/Anki-Fatigue-Alert/main/docs/images/hint_config_dialog.png" alt="Configuration du Mode Indice par type de note" width="460">
+</p>
+
+<h3>4. Bascules rapides dans le menu Outils</h3>
 <p>Depuis <code>Outils &gt; Alerte Fatigue</code>, activez ou désactivez en 1 clic : la détection de fatigue, le mode Speed Focus, les animations visuelles et le mode « Indice ».</p>
 
 <hr>

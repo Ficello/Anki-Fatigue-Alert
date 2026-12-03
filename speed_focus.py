@@ -107,14 +107,14 @@ def get_sfm_config_for_card(card: Union["Card", None]) -> dict:
 
     if use_red:
         alert_q = int(global_cfg.get("sfm_red_alert_question_sec", global_cfg.get("sfm_alert_question_sec", 0)))
-        auto_rev = int(global_cfg.get("sfm_red_auto_reveal_sec", global_cfg.get("sfm_auto_reveal_sec", 0)))
-        hint_flip = int(global_cfg.get("sfm_red_hint_auto_flip_sec", global_cfg.get("sfm_hint_auto_flip_sec", 0)))
+        hint_sec = int(global_cfg.get("sfm_red_hint_sec", global_cfg.get("sfm_hint_sec", 10)))
+        auto_rev = int(global_cfg.get("sfm_red_auto_reveal_sec", global_cfg.get("sfm_auto_reveal_sec", 25)))
         alert_a = int(global_cfg.get("sfm_red_alert_answer_sec", global_cfg.get("sfm_alert_answer_sec", 15)))
         auto_act_sec = int(global_cfg.get("sfm_red_auto_action_sec", global_cfg.get("sfm_auto_action_sec", 0)))
     else:
         alert_q = int(global_cfg.get("sfm_alert_question_sec", 0))
-        auto_rev = int(global_cfg.get("sfm_auto_reveal_sec", 0))
-        hint_flip = int(global_cfg.get("sfm_hint_auto_flip_sec", 0))
+        hint_sec = int(global_cfg.get("sfm_hint_sec", 10))
+        auto_rev = int(global_cfg.get("sfm_auto_reveal_sec", 25))
         alert_a = int(global_cfg.get("sfm_alert_answer_sec", 15))
         auto_act_sec = int(global_cfg.get("sfm_auto_action_sec", 0))
 
@@ -124,9 +124,8 @@ def get_sfm_config_for_card(card: Union["Card", None]) -> dict:
         "visual_enabled": bool(global_cfg.get("sfm_visual_enabled", True)),
         "card_mode": "red" if use_red else "green",
         "alert_question_sec": alert_q,
+        "hint_sec": hint_sec,
         "auto_reveal_sec": auto_rev,
-        "auto_reveal_hint_mode": bool(global_cfg.get("sfm_auto_reveal_hint_mode", False)),
-        "hint_auto_flip_sec": hint_flip,
         "alert_answer_sec": alert_a,
         "auto_action_sec": auto_act_sec,
         "auto_action": str(global_cfg.get("sfm_auto_action", "again")).lower(),
@@ -152,10 +151,10 @@ def get_sfm_config_for_card(card: Union["Card", None]) -> dict:
                     if use_red:
                         if deck_conf.get("autoAlertRed", 0) > 0:
                             res["alert_question_sec"] = int(deck_conf["autoAlertRed"])
+                        if deck_conf.get("autoHintRed", 0) > 0:
+                            res["hint_sec"] = int(deck_conf["autoHintRed"])
                         if deck_conf.get("autoAnswerRed", 0) > 0:
                             res["auto_reveal_sec"] = int(deck_conf["autoAnswerRed"])
-                        if deck_conf.get("autoHintFlipRed", 0) > 0:
-                            res["hint_auto_flip_sec"] = int(deck_conf["autoHintFlipRed"])
                         if deck_conf.get("autoAgainRed", 0) > 0:
                             res["auto_action_sec"] = int(deck_conf["autoAgainRed"])
                         if deck_conf.get("autoAlertAnswerRed", 0) > 0:
@@ -163,10 +162,10 @@ def get_sfm_config_for_card(card: Union["Card", None]) -> dict:
                     else:
                         if deck_conf.get("autoAlert", 0) > 0:
                             res["alert_question_sec"] = int(deck_conf["autoAlert"])
+                        if deck_conf.get("autoHint", 0) > 0:
+                            res["hint_sec"] = int(deck_conf["autoHint"])
                         if deck_conf.get("autoAnswer", 0) > 0:
                             res["auto_reveal_sec"] = int(deck_conf["autoAnswer"])
-                        if deck_conf.get("autoHintFlip", 0) > 0:
-                            res["hint_auto_flip_sec"] = int(deck_conf["autoHintFlip"])
                         if deck_conf.get("autoAgain", 0) > 0:
                             res["auto_action_sec"] = int(deck_conf["autoAgain"])
                         if deck_conf.get("autoAlertAnswer", 0) > 0:
@@ -357,28 +356,7 @@ def build_hint_answer_html(card: "Card") -> Tuple[str, str, List[str], List[str]
     return (prepare_hint_answer_html(raw_html), nt_name, field_names, front_fields)
 
 
-def rearm_hint_auto_flip_timer(reviewer: Reviewer):
-    """Arm or cancel the post-hint auto-flip timer based on current config."""
-    if not is_hint_active(reviewer):
-        return
-    card = getattr(reviewer, "card", None)
-    params = get_sfm_config_for_card(card)
-    flip_sec = int(params.get("hint_auto_flip_sec", 0))
-    if flip_sec > 0:
-        eval_bottom_js(
-            reviewer,
-            f"if (typeof faSfmSetHintAutoFlip === 'function') {{ faSfmSetHintAutoFlip({flip_sec * 1000}); }}",
-        )
-        if params.get("show_button"):
-            eval_bottom_js(reviewer, "if (typeof faSfmShow === 'function') { faSfmShow(); }")
-    else:
-        eval_bottom_js(
-            reviewer,
-            "if (typeof faSfmSetHintAutoFlip === 'function') { faSfmSetHintAutoFlip(0); }",
-        )
-
-
-def show_redacted_hint(reviewer: Reviewer, *, arm_auto_flip: bool = True) -> bool:
+def show_redacted_hint(reviewer: Reviewer) -> bool:
     """Display the card answer structure with redacted text while staying in question state."""
     global _hint_active_card_id
     if reviewer is None or getattr(reviewer, "state", None) != "question":
@@ -410,9 +388,6 @@ def show_redacted_hint(reviewer: Reviewer, *, arm_auto_flip: bool = True) -> boo
     )
     _hint_active_card_id = getattr(card, "id", None)
 
-    if arm_auto_flip:
-        rearm_hint_auto_flip_timer(reviewer)
-
     try:
         if hasattr(reviewer, "web") and reviewer.web:
             reviewer.web.update()
@@ -429,7 +404,7 @@ def refresh_redacted_hint(reviewer: Union[Reviewer, None]) -> bool:
         reviewer,
         "if (typeof faSfmClearRedactedHint === 'function') { faSfmClearRedactedHint(); }",
     )
-    return show_redacted_hint(reviewer, arm_auto_flip=False)
+    return show_redacted_hint(reviewer)
 
 
 def clear_reviewer_visual(reviewer: Reviewer):
@@ -476,21 +451,26 @@ def set_question_timeouts(reviewer: Reviewer):
     if alert_q > 0:
         eval_bottom_js(reviewer, f"faSfmSetAutoAlertQuestion({alert_q * 1000}, {alert_q});")
 
-    # 2. Countdown action or reveal
+    # 2. Countdown action, hint preview, and/or answer reveal
     countdown_active = False
     action_type = params["auto_action"]
     action_sec = params["auto_action_sec"]
-    reveal_sec = params["auto_reveal_sec"]
+    hint_sec = int(params.get("hint_sec", 0))
+    reveal_sec = int(params.get("auto_reveal_sec", 0))
 
     if params["auto_skip"] and action_sec > 0 and action_type != "none":
+        if hint_sec > 0 and hint_sec < action_sec:
+            eval_bottom_js(reviewer, f"faSfmSetQuestionTimers({hint_sec * 1000}, 0);")
         action_name = action_type.capitalize()
         eval_bottom_js(
             reviewer, f"faSfmSetAutoAction({action_sec * 1000}, '{action_name}');"
         )
         countdown_active = True
-    elif reveal_sec > 0:
-        hint_mode = str(bool(params.get("auto_reveal_hint_mode", False))).lower()
-        eval_bottom_js(reviewer, f"faSfmSetAutoReveal({reveal_sec * 1000}, {hint_mode});")
+    elif hint_sec > 0 or reveal_sec > 0:
+        # If answer reveal fires at or before hint, only reveal answer
+        eff_hint_ms = (hint_sec * 1000) if (hint_sec > 0 and (reveal_sec <= 0 or hint_sec < reveal_sec)) else 0
+        eff_rev_ms = (reveal_sec * 1000) if reveal_sec > 0 else 0
+        eval_bottom_js(reviewer, f"faSfmSetQuestionTimers({eff_hint_ms}, {eff_rev_ms});")
         countdown_active = True
 
     if params["show_button"]:
@@ -680,23 +660,16 @@ def webview_message_handler(reviewer: Reviewer, message: str) -> bool:
             reviewer.onBuryCard()
         return True
 
+    elif sub == "show_hint":
+        if getattr(reviewer, "state", None) != "question" or getattr(reviewer, "card", None) is None:
+            return True
+        show_redacted_hint(reviewer)
+        return True
+
     elif sub == "auto_reveal":
         if getattr(reviewer, "state", None) != "question" or getattr(reviewer, "card", None) is None:
             return True
-        if params.get("auto_reveal_hint_mode", False):
-            show_redacted_hint(reviewer)
-        else:
-            reviewer._showAnswer()
-        return True
-
-    elif sub == "hint_auto_flip":
-        if is_hint_active(reviewer):
-            reviewer._showAnswer()
-        return True
-
-    elif sub == "hint_auto_flip":
-        if is_hint_active(reviewer):
-            reviewer._showAnswer()
+        reviewer._showAnswer()
         return True
 
     elif sub == "typeans":
@@ -844,6 +817,49 @@ def _resolve_effective_field_mode(field_name: str, rule: dict, front_fields: Lis
     return "redacted"
 
 
+_menu_sync_callback: Union[Callable[[], None], None] = None
+
+
+def register_menu_sync_callback(callback: Union[Callable[[], None], None]):
+    """Register a callback to synchronize Tools menu checkboxes after config updates."""
+    global _menu_sync_callback
+    _menu_sync_callback = callback
+
+
+def _notify_menu_sync():
+    """Invoke the registered menu sync callback if set."""
+    if _menu_sync_callback is not None:
+        try:
+            _menu_sync_callback()
+        except Exception as e:
+            log_error(f"SpeedFocus: menu sync callback error: {e}")
+
+
+def rearm_reveal_after_hint_if_active(reviewer: Reviewer):
+    """Update post-hint answer reveal countdown when user edits timing rules while hint is shown."""
+    if not is_hint_active(reviewer):
+        return
+    card = getattr(reviewer, "card", None)
+    params = get_sfm_config_for_card(card)
+    if not params.get("enabled", True):
+        return
+    hint_sec = int(params.get("hint_sec", 0))
+    reveal_sec = int(params.get("auto_reveal_sec", 0))
+    remaining_sec = max(0, reveal_sec - hint_sec) if reveal_sec > 0 else 0
+    if remaining_sec > 0:
+        eval_bottom_js(
+            reviewer,
+            f"if (typeof faSfmSetQuestionTimers === 'function') {{ faSfmSetQuestionTimers(0, {remaining_sec * 1000}); }}",
+        )
+        if params.get("show_button"):
+            eval_bottom_js(reviewer, "if (typeof faSfmShow === 'function') { faSfmShow(); }")
+    else:
+        eval_bottom_js(
+            reviewer,
+            "if (typeof faSfmSetQuestionTimers === 'function') { faSfmSetQuestionTimers(0, 0); }",
+        )
+
+
 def _add_timing_preset_submenu(
     parent_menu,
     title: str,
@@ -852,7 +868,7 @@ def _add_timing_preset_submenu(
     presets: List[int],
     reviewer: Reviewer,
     *,
-    is_hint_flip: bool = False,
+    rearm_reveal: bool = False,
 ):
     from aqt.qt import QAction, QActionGroup, QInputDialog
 
@@ -861,9 +877,15 @@ def _add_timing_preset_submenu(
     group.setExclusive(True)
 
     def _apply_val(val: int):
-        set_value(config_key, int(val))
-        if is_hint_flip:
-            rearm_hint_auto_flip_timer(reviewer)
+        new_val = int(val)
+        set_value(config_key, new_val)
+        _notify_menu_sync()
+        if rearm_reveal:
+            if config_key in ("sfm_hint_sec", "sfm_red_hint_sec") and new_val <= 0 and is_hint_active(reviewer):
+                clear_reviewer_visual(reviewer)
+                set_question_timeouts(reviewer)
+            else:
+                rearm_reveal_after_hint_if_active(reviewer)
 
     for sec in presets:
         act = QAction(_format_sec_label(sec), sub)
@@ -988,8 +1010,8 @@ def on_webview_will_show_context_menu(webview, menu, *args, **kwargs):
         params = get_sfm_config_for_card(card)
         use_red = params.get("card_mode") == "red"
         q_key = "sfm_red_alert_question_sec" if use_red else "sfm_alert_question_sec"
+        h_key = "sfm_red_hint_sec" if use_red else "sfm_hint_sec"
         r_key = "sfm_red_auto_reveal_sec" if use_red else "sfm_auto_reveal_sec"
-        f_key = "sfm_red_hint_auto_flip_sec" if use_red else "sfm_hint_auto_flip_sec"
 
         timing_menu = hint_menu.addMenu(tr("sfm_ctx_timing"))
         _add_timing_preset_submenu(
@@ -1002,20 +1024,21 @@ def on_webview_will_show_context_menu(webview, menu, *args, **kwargs):
         )
         _add_timing_preset_submenu(
             timing_menu,
-            tr("sfm_ctx_timing_reveal", val=_format_sec_label(params["auto_reveal_sec"])),
-            r_key,
-            params["auto_reveal_sec"],
-            [0, 5, 10, 15, 18, 20, 30, 45, 60],
+            tr("sfm_ctx_timing_hint", val=_format_sec_label(params.get("hint_sec", 10))),
+            h_key,
+            params.get("hint_sec", 10),
+            [0, 5, 8, 10, 12, 15, 20, 30],
             reviewer,
+            rearm_reveal=True,
         )
         _add_timing_preset_submenu(
             timing_menu,
-            tr("sfm_ctx_timing_hint_flip", val=_format_sec_label(params.get("hint_auto_flip_sec", 0))),
-            f_key,
-            params.get("hint_auto_flip_sec", 0),
-            [0, 5, 10, 15, 20, 30, 45],
+            tr("sfm_ctx_timing_reveal", val=_format_sec_label(params["auto_reveal_sec"])),
+            r_key,
+            params["auto_reveal_sec"],
+            [0, 10, 15, 20, 25, 30, 45, 60],
             reviewer,
-            is_hint_flip=True,
+            rearm_reveal=True,
         )
         timing_menu.addSeparator()
         act_all_settings = QAction(tr("sfm_ctx_open_settings"), timing_menu)
@@ -1024,7 +1047,19 @@ def on_webview_will_show_context_menu(webview, menu, *args, **kwargs):
             from .settings_dialog import FatigueSettingsDialog
             dlg = FatigueSettingsDialog(mw)
             if dlg.exec():
-                rearm_hint_auto_flip_timer(reviewer)
+                _notify_menu_sync()
+                params_after = get_sfm_config_for_card(getattr(reviewer, "card", None))
+                if not params_after.get("enabled", True):
+                    suspend_timers(reviewer)
+                    eval_bottom_js(reviewer, "if (typeof faSfmHide === 'function') { faSfmHide(); }")
+                elif is_hint_active(reviewer):
+                    if int(params_after.get("hint_sec", 0)) <= 0:
+                        clear_reviewer_visual(reviewer)
+                        set_question_timeouts(reviewer)
+                    else:
+                        rearm_reveal_after_hint_if_active(reviewer)
+                elif getattr(reviewer, "state", None) == "question":
+                    set_question_timeouts(reviewer)
 
         act_all_settings.triggered.connect(_open_all_settings)
         timing_menu.addAction(act_all_settings)

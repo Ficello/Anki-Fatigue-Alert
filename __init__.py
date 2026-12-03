@@ -22,7 +22,14 @@ from .deck_utils import get_card_color_mode
 from .feedback_store import setup_db as _setup_feedback_db
 from .i18n import tr
 from .active_timer import get_active_timer
-from .speed_focus import init_speed_focus, suspend_timers
+from .speed_focus import (
+    eval_bottom_js,
+    init_speed_focus,
+    register_menu_sync_callback,
+    set_answer_timeouts,
+    set_question_timeouts,
+    suspend_timers,
+)
 
 # ------------------------------------------------------------------
 # Internal state
@@ -289,20 +296,51 @@ def _signal_manual_fatigue_stop():
 # ------------------------------------------------------------------
 # Settings
 # ------------------------------------------------------------------
+def sync_menu_states(cfg: dict | None = None):
+    """Synchronize all Tools > Fatigue Alert menu actions with current config."""
+    if cfg is None:
+        cfg = get_config()
+    sfm_on = bool(cfg.get("sfm_enabled", True))
+    if _act_toggle is not None:
+        _act_toggle.setChecked(bool(cfg.get("enabled", True)))
+    if _act_sfm_toggle is not None:
+        _act_sfm_toggle.setChecked(sfm_on)
+    if _act_sfm_visual_toggle is not None:
+        _act_sfm_visual_toggle.setChecked(bool(cfg.get("sfm_visual_enabled", True)))
+        _act_sfm_visual_toggle.setEnabled(sfm_on)
+    if _act_sfm_hint_toggle is not None:
+        _act_sfm_hint_toggle.setChecked(_is_hint_enabled(cfg))
+        _act_sfm_hint_toggle.setEnabled(sfm_on)
+
+
+def _refresh_active_reviewer_sfm(cfg: dict | None = None):
+    """Apply updated Speed Focus / Hint settings immediately if a review is in progress."""
+    if not mw or getattr(mw, "state", None) != "review":
+        return
+    reviewer = getattr(mw, "reviewer", None)
+    if not reviewer or getattr(reviewer, "card", None) is None:
+        return
+    if cfg is None:
+        cfg = get_config()
+    if not cfg.get("sfm_enabled", True):
+        suspend_timers(reviewer)
+        eval_bottom_js(reviewer, "if (typeof faSfmHide === 'function') { faSfmHide(); }")
+        return
+    r_state = getattr(reviewer, "state", None)
+    if r_state == "question":
+        set_question_timeouts(reviewer)
+    elif r_state == "answer":
+        set_answer_timeouts(reviewer)
+
+
 def _open_settings():
     try:
         from .settings_dialog import FatigueSettingsDialog
         dialog = FatigueSettingsDialog(mw)
         if dialog.exec():
             cfg = get_config()
-            if _act_toggle is not None:
-                _act_toggle.setChecked(bool(cfg.get("enabled", True)))
-            if _act_sfm_toggle is not None:
-                _act_sfm_toggle.setChecked(bool(cfg.get("sfm_enabled", True)))
-            if _act_sfm_visual_toggle is not None:
-                _act_sfm_visual_toggle.setChecked(bool(cfg.get("sfm_visual_enabled", True)))
-            if _act_sfm_hint_toggle is not None:
-                _act_sfm_hint_toggle.setChecked(bool(cfg.get("sfm_auto_reveal_hint_mode", False)))
+            sync_menu_states(cfg)
+            _refresh_active_reviewer_sfm(cfg)
     except Exception as e:
         log_error(f"__init__ _open_settings error: {e}")
 
@@ -322,16 +360,13 @@ def _toggle_enabled():
 
 def _toggle_sfm_enabled():
     """Toggle Speed Focus Mode enabled state and update visuals."""
-    global _act_sfm_toggle
     cfg       = get_config()
     new_state = not cfg.get("sfm_enabled", True)
     set_value("sfm_enabled", new_state)
+    cfg["sfm_enabled"] = new_state
 
-    if _act_sfm_toggle is not None:
-        _act_sfm_toggle.setChecked(new_state)
-
-    if not new_state and mw and hasattr(mw, "reviewer") and mw.reviewer:
-        suspend_timers(mw.reviewer)
+    sync_menu_states(cfg)
+    _refresh_active_reviewer_sfm(cfg)
 
     log(f"Speed Focus {'enabled' if new_state else 'disabled'} by user.")
 
@@ -359,17 +394,53 @@ def _toggle_sfm_visual_enabled():
     log(f"Speed Focus animations {'enabled' if new_state else 'disabled'} by user.")
 
 
+_last_hint_sec_backup: int | None = None
+_last_red_hint_sec_backup: int | None = None
+
+
+def _is_hint_enabled(cfg: dict) -> bool:
+    if int(cfg.get("sfm_hint_sec", 0) or 0) > 0:
+        return True
+    if bool(cfg.get("sfm_separate_red_thresholds", True)) and int(cfg.get("sfm_red_hint_sec", 0) or 0) > 0:
+        return True
+    return False
+
+
 def _toggle_sfm_hint_mode():
-    """Toggle Speed Focus Hint Mode (redacted answer structure) immediately."""
-    global _act_sfm_hint_toggle
-    cfg       = get_config()
-    new_state = not cfg.get("sfm_auto_reveal_hint_mode", False)
-    set_value("sfm_auto_reveal_hint_mode", new_state)
+    """Toggle Speed Focus Hint preview via sfm_hint_sec (>0 vs 0), preserving per-card-color choices."""
+    global _last_hint_sec_backup, _last_red_hint_sec_backup
+    from .config import DEFAULTS, save_config
 
-    if _act_sfm_hint_toggle is not None:
-        _act_sfm_hint_toggle.setChecked(new_state)
+    cfg = get_config()
+    sep_red = bool(cfg.get("sfm_separate_red_thresholds", True))
+    currently_on = _is_hint_enabled(cfg)
+    if currently_on:
+        _last_hint_sec_backup = int(cfg.get("sfm_hint_sec", 0) or 0)
+        cfg["sfm_hint_sec"] = 0
+        if sep_red:
+            _last_red_hint_sec_backup = int(cfg.get("sfm_red_hint_sec", 0) or 0)
+            cfg["sfm_red_hint_sec"] = 0
+        new_state = False
+    else:
+        g_bak = _last_hint_sec_backup
+        r_bak = _last_red_hint_sec_backup
+        if sep_red:
+            has_backup = (g_bak is not None and g_bak > 0) or (r_bak is not None and r_bak > 0)
+            if has_backup:
+                cfg["sfm_hint_sec"] = g_bak if (g_bak is not None and g_bak > 0) else 0
+                cfg["sfm_red_hint_sec"] = r_bak if (r_bak is not None and r_bak > 0) else 0
+            else:
+                cfg["sfm_hint_sec"] = DEFAULTS["sfm_hint_sec"]
+                cfg["sfm_red_hint_sec"] = DEFAULTS["sfm_red_hint_sec"]
+        else:
+            cfg["sfm_hint_sec"] = g_bak if (g_bak is not None and g_bak > 0) else DEFAULTS["sfm_hint_sec"]
+        new_state = True
 
-    log(f"Speed Focus hint mode {'enabled' if new_state else 'disabled'} by user.")
+    save_config(cfg)
+    sync_menu_states(cfg)
+    _refresh_active_reviewer_sfm(cfg)
+
+    log(f"Speed Focus hint preview {'enabled' if new_state else 'disabled'} by user.")
 
 
 # ------------------------------------------------------------------
@@ -410,9 +481,9 @@ def _setup_tools_menu():
         _act_sfm_visual_toggle.triggered.connect(_toggle_sfm_visual_enabled)
         _fa_menu.addAction(_act_sfm_visual_toggle)
 
-        _act_sfm_hint_toggle = QAction(tr("sfm_lbl_hint_mode"), mw)
+        _act_sfm_hint_toggle = QAction(tr("sfm_menu_toggle_hint"), mw)
         _act_sfm_hint_toggle.setCheckable(True)
-        _act_sfm_hint_toggle.setChecked(cfg.get("sfm_auto_reveal_hint_mode", False))
+        _act_sfm_hint_toggle.setChecked(_is_hint_enabled(cfg))
         _act_sfm_hint_toggle.triggered.connect(_toggle_sfm_hint_mode)
         _fa_menu.addAction(_act_sfm_hint_toggle)
 
@@ -424,6 +495,7 @@ def _setup_tools_menu():
         _fa_menu.addAction(act_signal)
 
         tools_menu.addMenu(_fa_menu)
+        sync_menu_states(cfg)
         log("Menu 'Tools > Fatigue Alert' added.")
     except Exception as e:
         log_error(f"__init__ _setup_tools_menu error: {e}")
@@ -442,6 +514,7 @@ def init_addon():
 
     gui_hooks.main_window_did_init.append(_setup_tools_menu)
 
+    register_menu_sync_callback(sync_menu_states)
     init_speed_focus()
 
     log("Fatigue Alert addon initialized.")

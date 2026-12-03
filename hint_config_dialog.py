@@ -29,10 +29,14 @@ from .config import (
 from .i18n import tr
 from .settings_dialog import get_theme_colors, is_dark_theme
 from .speed_focus import (
+    _notify_menu_sync,
     _resolve_effective_field_mode,
+    clear_reviewer_visual,
     get_sfm_config_for_card,
-    rearm_hint_auto_flip_timer,
+    is_hint_active,
+    rearm_reveal_after_hint_if_active,
     refresh_redacted_hint,
+    set_question_timeouts,
 )
 
 
@@ -54,6 +58,7 @@ class HintConfigDialog(QDialog):
 
         rule = get_hint_notetype_rule(notetype_name)
         params = get_sfm_config_for_card(card)
+        self.separate_red = bool(get_config().get("sfm_separate_red_thresholds", True))
         self.use_red = params.get("card_mode") == "red"
 
         root = QVBoxLayout(self)
@@ -171,7 +176,10 @@ class HintConfigDialog(QDialog):
         tc_lay.setContentsMargins(12, 10, 12, 10)
         tc_lay.setSpacing(6)
 
-        mode_label = tr("settings_col_red_short") if self.use_red else tr("settings_col_green_short")
+        if not self.separate_red:
+            mode_label = tr("sfm_hint_dlg_timing_all")
+        else:
+            mode_label = tr("settings_col_red_short") if self.use_red else tr("settings_col_green_short")
         t_title = QLabel(tr("sfm_hint_dlg_timing_title", mode=mode_label))
         t_title.setFont(QFont("Segoe UI", 10, QFont.Weight.Bold))
         t_title.setObjectName("cardTitle")
@@ -183,15 +191,15 @@ class HintConfigDialog(QDialog):
         t_grid.setColumnStretch(0, 1)
 
         self.spin_alert_q = self._make_sec_spin(params["alert_question_sec"], tr("sfm_tip_alert_question"))
+        self.spin_hint = self._make_sec_spin(params.get("hint_sec", 10), tr("sfm_tip_hint_delay"))
         self.spin_auto_rev = self._make_sec_spin(params["auto_reveal_sec"], tr("sfm_tip_auto_reveal"))
-        self.spin_hint_flip = self._make_sec_spin(params.get("hint_auto_flip_sec", 0), tr("sfm_tip_hint_auto_flip"))
 
         t_grid.addWidget(QLabel(tr("sfm_lbl_alert_question")), 0, 0)
         t_grid.addWidget(self.spin_alert_q, 0, 1)
-        t_grid.addWidget(QLabel(tr("sfm_lbl_auto_reveal")), 1, 0)
-        t_grid.addWidget(self.spin_auto_rev, 1, 1)
-        t_grid.addWidget(QLabel(tr("sfm_lbl_hint_auto_flip")), 2, 0)
-        t_grid.addWidget(self.spin_hint_flip, 2, 1)
+        t_grid.addWidget(QLabel(tr("sfm_lbl_hint_delay")), 1, 0)
+        t_grid.addWidget(self.spin_hint, 1, 1)
+        t_grid.addWidget(QLabel(tr("sfm_lbl_auto_reveal")), 2, 0)
+        t_grid.addWidget(self.spin_auto_rev, 2, 1)
 
         tc_lay.addLayout(t_grid)
         body.addWidget(timing_card)
@@ -224,7 +232,14 @@ class HintConfigDialog(QDialog):
         f_lay.addWidget(btn_save)
 
         root.addWidget(footer)
+        self._apply_tooltip_duration(30000)
         self._apply_theme()
+
+    def _apply_tooltip_duration(self, duration_ms: int = 30000):
+        """Keep setting explanation tooltips visible longer (30s)."""
+        for w in self.findChildren(QWidget):
+            if w.toolTip():
+                w.setToolTipDuration(duration_ms)
 
     @staticmethod
     def _make_sec_spin(val: int, tip: str) -> QSpinBox:
@@ -265,17 +280,23 @@ class HintConfigDialog(QDialog):
         cfg = get_config()
         if self.use_red:
             cfg["sfm_red_alert_question_sec"] = self.spin_alert_q.value()
+            cfg["sfm_red_hint_sec"] = self.spin_hint.value()
             cfg["sfm_red_auto_reveal_sec"] = self.spin_auto_rev.value()
-            cfg["sfm_red_hint_auto_flip_sec"] = self.spin_hint_flip.value()
         else:
             cfg["sfm_alert_question_sec"] = self.spin_alert_q.value()
+            cfg["sfm_hint_sec"] = self.spin_hint.value()
             cfg["sfm_auto_reveal_sec"] = self.spin_auto_rev.value()
-            cfg["sfm_hint_auto_flip_sec"] = self.spin_hint_flip.value()
         save_config(cfg)
+        _notify_menu_sync()
 
         if self.reviewer is not None:
-            refresh_redacted_hint(self.reviewer)
-            rearm_hint_auto_flip_timer(self.reviewer)
+            if self.spin_hint.value() <= 0 and is_hint_active(self.reviewer):
+                clear_reviewer_visual(self.reviewer)
+                set_question_timeouts(self.reviewer)
+            elif refresh_redacted_hint(self.reviewer):
+                rearm_reveal_after_hint_if_active(self.reviewer)
+            else:
+                set_question_timeouts(self.reviewer)
 
         self.accept()
 

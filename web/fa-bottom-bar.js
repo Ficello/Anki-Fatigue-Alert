@@ -2,8 +2,8 @@
 
 var faSfmAutoAlertQTimeout = null;
 var faSfmAutoAlertATimeout = null;
+var faSfmHintTimeout = null;
 var faSfmAutoRevealTimeout = null;
-var faSfmHintAutoFlipTimeout = null;
 var faSfmAutoActionTimeout = null;
 var faSfmCurrentTimeout = null;
 var faSfmCurrentAction = null;
@@ -62,13 +62,13 @@ function faSfmClearCurrentTimeout() {
     clearTimeout(faSfmAutoAlertATimeout);
     faSfmAutoAlertATimeout = null;
   }
+  if (faSfmHintTimeout !== null) {
+    clearTimeout(faSfmHintTimeout);
+    faSfmHintTimeout = null;
+  }
   if (faSfmAutoRevealTimeout !== null) {
     clearTimeout(faSfmAutoRevealTimeout);
     faSfmAutoRevealTimeout = null;
-  }
-  if (faSfmHintAutoFlipTimeout !== null) {
-    clearTimeout(faSfmHintAutoFlipTimeout);
-    faSfmHintAutoFlipTimeout = null;
   }
   if (faSfmAutoActionTimeout !== null) {
     clearTimeout(faSfmAutoActionTimeout);
@@ -95,13 +95,13 @@ function faSfmClearQuestionTimers() {
     clearTimeout(faSfmAutoAlertQTimeout);
     faSfmAutoAlertQTimeout = null;
   }
+  if (faSfmHintTimeout !== null) {
+    clearTimeout(faSfmHintTimeout);
+    faSfmHintTimeout = null;
+  }
   if (faSfmAutoRevealTimeout !== null) {
     clearTimeout(faSfmAutoRevealTimeout);
     faSfmAutoRevealTimeout = null;
-  }
-  if (faSfmHintAutoFlipTimeout !== null) {
-    clearTimeout(faSfmHintAutoFlipTimeout);
-    faSfmHintAutoFlipTimeout = null;
   }
 }
 
@@ -150,55 +150,69 @@ function faSfmSetAutoAlertAnswer(ms, sec, showCountdown) {
   }
 }
 
-function faSfmSetAutoReveal(ms, hintMode) {
+function faSfmSetQuestionTimers(hintMs, revealMs) {
   faSfmReset();
+  if (faSfmHintTimeout !== null) {
+    clearTimeout(faSfmHintTimeout);
+    faSfmHintTimeout = null;
+  }
   if (faSfmAutoRevealTimeout !== null) {
     clearTimeout(faSfmAutoRevealTimeout);
+    faSfmAutoRevealTimeout = null;
   }
-  faSfmAutoRevealTimeout = setTimeout(function () {
-    faSfmReset();
+
+  var hMs = hintMs && hintMs > 0 ? hintMs : 0;
+  var rMs = revealMs && revealMs > 0 ? revealMs : 0;
+  var revealStart = Date.now();
+
+  if (rMs > 0) {
+    faSfmAutoRevealTimeout = setTimeout(function () {
+      faSfmReset();
+      faSfmAutoRevealTimeout = null;
+      var timeNode = document.getElementById("faSfmTime");
+      if (timeNode) {
+        timeNode.textContent = "";
+      }
+      if (typeof pycmd !== "undefined") {
+        pycmd("fa_sfm:auto_reveal");
+      }
+    }, rMs);
+  }
+
+  if (hMs > 0 && (rMs <= 0 || hMs < rMs)) {
+    faSfmHintTimeout = setTimeout(function () {
+      faSfmHintTimeout = null;
+      if (typeof pycmd !== "undefined") {
+        pycmd("fa_sfm:show_hint");
+      }
+      if (rMs > hMs && faSfmAutoRevealTimeout !== null) {
+        var elapsed = Date.now() - revealStart;
+        var remMs = Math.max(rMs - elapsed, 1000);
+        var revLabel = window.faSfmLabelReveal || "Réponse";
+        faSfmSetCurrentTimer(faSfmAutoRevealTimeout, revLabel, remMs);
+      } else {
+        faSfmReset();
+        var timeNode = document.getElementById("faSfmTime");
+        if (timeNode) {
+          timeNode.textContent = window.faSfmLabelHint || "Indice";
+        }
+      }
+    }, hMs);
+
+    var hintLabel = window.faSfmLabelHint || "Indice";
+    faSfmSetCurrentTimer(faSfmHintTimeout, hintLabel, hMs);
+  } else if (rMs > 0) {
+    var revealLabel = window.faSfmLabelReveal || "Réponse";
+    faSfmSetCurrentTimer(faSfmAutoRevealTimeout, revealLabel, rMs);
+  } else {
     var timeNode = document.getElementById("faSfmTime");
     if (timeNode) {
-      timeNode.textContent = hintMode ? (window.faSfmLabelHint || "Indice") : "";
+      timeNode.textContent = "";
     }
-    if (typeof pycmd !== "undefined") {
-      pycmd("fa_sfm:auto_reveal");
-    }
-  }, ms);
-  var label = hintMode
-    ? (window.faSfmLabelHint || "Indice")
-    : (window.faSfmLabelReveal || "Réponse");
-  faSfmSetCurrentTimer(faSfmAutoRevealTimeout, label, ms);
-}
-
-function faSfmSetHintAutoFlip(ms) {
-  faSfmReset();
-  if (faSfmHintAutoFlipTimeout !== null) {
-    clearTimeout(faSfmHintAutoFlipTimeout);
-    faSfmHintAutoFlipTimeout = null;
-  }
-  if (!ms || ms <= 0) {
-    var timeNode = document.getElementById("faSfmTime");
-    if (timeNode) {
-      timeNode.textContent = window.faSfmLabelHint || "Indice";
-    }
-    return;
-  }
-  faSfmHintAutoFlipTimeout = setTimeout(function () {
-    faSfmReset();
-    faSfmHintAutoFlipTimeout = null;
-    if (typeof pycmd !== "undefined") {
-      pycmd("fa_sfm:hint_auto_flip");
-    }
-  }, ms);
-  var label = window.faSfmLabelReveal || "Réponse";
-  faSfmSetCurrentTimer(faSfmHintAutoFlipTimeout, label, ms);
-  if (window.faSfmShowButton) {
-    faSfmShow();
   }
 }
 
-window.faSfmSetHintAutoFlip = faSfmSetHintAutoFlip;
+window.faSfmSetQuestionTimers = faSfmSetQuestionTimers;
 
 function faSfmSetAutoAction(ms, action) {
   faSfmReset();

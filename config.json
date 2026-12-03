@@ -18,19 +18,60 @@
   "sfm_visual_enabled": false,
   "sfm_separate_red_thresholds": false,
   "sfm_alert_question_sec": 0,
-  "sfm_auto_reveal_sec": 10,
-  "sfm_auto_reveal_hint_mode": true,
-  "sfm_hint_auto_flip_sec": 0,
+  "sfm_hint_sec": 5,
+  "sfm_auto_reveal_sec": 25,
   "sfm_alert_answer_sec": 12,
   "sfm_auto_action_sec": 0,
   "sfm_red_alert_question_sec": 15,
-  "sfm_red_auto_reveal_sec": 21,
-  "sfm_red_hint_auto_flip_sec": 0,
+  "sfm_red_hint_sec": 10,
+  "sfm_red_auto_reveal_sec": 25,
   "sfm_red_alert_answer_sec": 15,
   "sfm_red_auto_action_sec": 0,
   "sfm_hint_notetype_rules": {
     "Basique-EDN-Picat-8b691 (AnkiCollab)": {
-      "fields": {},
+      "fields": {
+        "Recto": "hidden",
+        "Verso": "redacted",
+        "Infos supplémentaires": "hidden",
+        "Cartes liées": "hidden",
+        "Sources": "hidden",
+        "Mnemonics": "hidden",
+        "Erreurs faites": "hidden",
+        "Comments": "hidden",
+        "Mots clés": "hidden",
+        "References": "hidden"
+      },
+      "show_first_letter": false,
+      "show_divider": false
+    },
+    "Syndrome-EDN-Picat-a47eb (AnkiCollab)": {
+      "fields": {
+        "Nom": "redacted",
+        "Description": "hidden",
+        "Infos supplémentaires": "redacted",
+        "Cartes liées": "redacted",
+        "Sources": "redacted",
+        "Mnemonics": "redacted",
+        "Erreurs faites": "redacted",
+        "Comments": "redacted",
+        "Mots clés": "redacted",
+        "References": "redacted"
+      },
+      "show_first_letter": false,
+      "show_divider": false
+    },
+    "Texte à trous-EDN-Picat-918aa (AnkiCollab)": {
+      "fields": {
+        "Texte": "hidden",
+        "Infos supplémentaires": "redacted",
+        "Cartes liées": "redacted",
+        "Sources": "redacted",
+        "Mnemonics": "redacted",
+        "Erreurs faites": "redacted",
+        "Comments": "redacted",
+        "Mots clés": "redacted",
+        "Références": "redacted"
+      },
       "show_first_letter": false,
       "show_divider": false
     }

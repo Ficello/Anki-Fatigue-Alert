@@ -26,10 +26,8 @@ Ce module surveille en temps réel votre rythme d'apprentissage et votre taux d'
 - `sfm_visual_enabled` (booléen) : active les animations visuelles d'alerte (halo / vignette rouge sur l'énoncé et orange sur la réponse). Si désactivé, évite tout flash ou coloration d'écran.
 - `sfm_separate_red_thresholds` (booléen) : active des minuteries distinctes entre les cartes vertes (révisions) et les cartes rouges (apprentissage / réapprentissage).
 - `sfm_alert_question_sec` (entier) : délai en secondes avant alerte visuelle/sonore sur l'énoncé pour les cartes vertes (`0` pour désactiver).
-- `sfm_auto_reveal_sec` (entier) : délai en secondes avant retournement automatique de la carte pour les cartes vertes (`0` pour désactiver).
-- `sfm_auto_reveal_hint_mode` (booléen) : active le mode « Indice » — à l'expiration du délai d'affichage automatique, affiche la structure du verso avec le texte caviardé au lieu de retourner la carte (nécessite de cliquer sur « Afficher la réponse » pour voir le vrai verso).
-- `sfm_hint_auto_flip_sec` (entier) : délai en secondes après l'affichage de l'indice avant de retourner automatiquement la carte vers le verso complet pour les cartes vertes (`0` pour désactiver).
-- `sfm_red_hint_auto_flip_sec` (entier) : délai en secondes après l'affichage de l'indice avant de retourner automatiquement la carte vers le verso complet pour les cartes rouges (`0` pour désactiver).
+- `sfm_hint_sec` (entier) : délai en secondes sur la question avant d'afficher l'indice (structure caviardée du verso sans retourner la carte) pour les cartes vertes (`0` pour désactiver, par défaut `10`).
+- `sfm_auto_reveal_sec` (entier) : délai total en secondes sur la question avant retournement automatique de la carte pour afficher la réponse complète sur les cartes vertes (`0` pour désactiver, par défaut `25`).
 - `sfm_hint_notetype_rules` (dictionnaire) : règles personnalisées par type de note pour la page d'indice (éditables directement par clic droit sur la page d'indice) :
   - `fields` (dictionnaire `nom_du_champ -> "visible" | "redacted" | "hidden"`) : contrôle quels champs sont affichés en clair, caviardés ou masqués ;
   - `show_first_letter` (booléen, `false` par défaut) : affiche la première lettre de chaque ligne caviardée ;
@@ -37,7 +35,8 @@ Ce module surveille en temps réel votre rythme d'apprentissage et votre taux d'
 - `sfm_alert_answer_sec` (entier) : délai en secondes alloué à la lecture de la réponse avant notification pour les cartes vertes (`0` pour désactiver).
 - `sfm_auto_action_sec` (entier) : temps en secondes avant l'exécution automatique d'une action de notation pour les cartes vertes (`0` pour désactiver).
 - `sfm_red_alert_question_sec` (entier) : délai en secondes avant alerte sur l'énoncé pour les cartes rouges (`0` pour désactiver).
-- `sfm_red_auto_reveal_sec` (entier) : délai en secondes avant retournement automatique de la carte pour les cartes rouges (`0` pour désactiver).
+- `sfm_red_hint_sec` (entier) : délai en secondes sur la question avant d'afficher l'indice caviardé pour les cartes rouges (`0` pour désactiver, par défaut `10`).
+- `sfm_red_auto_reveal_sec` (entier) : délai total en secondes sur la question avant retournement automatique de la carte pour les cartes rouges (`0` pour désactiver, par défaut `25`).
 - `sfm_red_alert_answer_sec` (entier) : délai en secondes alloué à la lecture de la réponse avant notification pour les cartes rouges (`0` pour désactiver).
 - `sfm_red_auto_action_sec` (entier) : temps en secondes avant l'exécution automatique d'une action de notation pour les cartes rouges (`0` pour désactiver).
 - `sfm_auto_action` (chaîne) : action déclenchée automatiquement à l'issue du délai : `"none"` (aucune), `"again"` (À revoir), `"good"` (Correct), ou `"bury"` (Enfouir).
@@ -45,7 +44,7 @@ Ce module surveille en temps réel votre rythme d'apprentissage et votre taux d'
 - `sfm_show_more_time_button` (booléen) : affiche un bouton de report de temps dans la barre inférieure de révision.
 - `sfm_hotkey_more_time` (chaîne) : touche raccourci pour suspendre ou prolonger le chronomètre (par défaut `"p"`).
 - `sfm_stop_on_typing` (booléen) : interrompt le décompte dès qu'une saisie textuelle est détectée dans un champ.
-- `sfm_use_deck_conf_overrides` (booléen) : permet aux configurations personnalisées par paquet de primer sur les options globales (`autoAlert` / `autoAlertRed`, `autoAnswer` / `autoAnswerRed`, `autoAgain` / `autoAgainRed`, `autoAlertAnswer` / `autoAlertAnswerRed`).
+- `sfm_use_deck_conf_overrides` (booléen) : permet aux configurations personnalisées par paquet de primer sur les options globales (`autoAlert` / `autoAlertRed`, `autoHint` / `autoHintRed`, `autoAnswer` / `autoAnswerRed`, `autoAgain` / `autoAgainRed`, `autoAlertAnswer` / `autoAlertAnswerRed`).
 
 ## Configuration dédiée au deck Anki EDN (`edn_config.json`)
 

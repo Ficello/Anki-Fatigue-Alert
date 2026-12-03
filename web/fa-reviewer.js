@@ -306,7 +306,7 @@ function faSfmRedactSubtree(rootNode, opts) {
     ARTICLE: true, HEADER: true, FOOTER: true, FIGCAPTION: true
   };
 
-  var lineRegex = /^(\s*(?:[•◦▪▸►–—→]|-(?=\s)|\d+[.)]\s+|[a-zA-Z][.)]\s+)\s*)?([\s\S]*?)(\s*)$/;
+  var lineRegex = /^(\s*(?:[•◦▪▸►–—→]|-(?=\s)|\d+[.)]\s+|[a-z]\.\s+|[a-zA-Z]\)\s+)\s*)?([\s\S]*?)(\s*)$/;
   var state = { atLineStart: true };
 
   function walk(node) {
@@ -350,10 +350,20 @@ function faSfmRedactSubtree(rootNode, opts) {
           continue;
         }
 
-        var m = lineRegex.exec(part);
-        var leading = (m && m[1]) || "";
-        var body = (m && m[2]) || "";
-        var trailing = (m && m[3]) || "";
+        var leading = "";
+        var body = "";
+        var trailing = "";
+        if (state.atLineStart) {
+          var m = lineRegex.exec(part);
+          leading = (m && m[1]) || "";
+          body = (m && m[2]) || "";
+          trailing = (m && m[3]) || "";
+        } else {
+          var mMid = /^(\s*)([\s\S]*?)(\s*)$/.exec(part);
+          leading = (mMid && mMid[1]) || "";
+          body = (mMid && mMid[2]) || "";
+          trailing = (mMid && mMid[3]) || "";
+        }
 
         if (leading) {
           frag.appendChild(document.createTextNode(leading));

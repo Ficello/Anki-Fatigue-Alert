@@ -8,7 +8,9 @@ Optimisez l'efficacité de vos révisions, prévenez l'épuisement cognitif et m
 
 1. Installez l'extension via AnkiWeb (code **`1071808091`**) et redémarrez Anki.
 2. Révisez normalement : l'algorithme compare en temps réel vos 5 dernières cartes à votre vitesse de référence sur 30 jours.
-3. Ajustez la sensibilité et le cadenceur *Speed Focus* dans **`Outils > Alerte Fatigue > Paramètres...`**.
+3. Ajustez la sensibilité, le cadenceur *Speed Focus* et le **Mode « Indice »** dans **`Outils > Alerte Fatigue > Paramètres...`**.
+
+![Alerte Fatigue en mode clair et sombre](docs/images/alert_dark_light.png)
 
 ---
 
@@ -26,12 +28,20 @@ Optimisez l'efficacité de vos révisions, prévenez l'épuisement cognitif et m
 ### 2. Module Speed Focus complet (Cadenceur)
 - **Chronomètre en barre inférieure** : compte à rebours discret pendant la révision.
 - **Alertes sonores & visuelles** : son (`alert.mp3`) et halo/vignette rouge sur l'énoncé, orange sur la réponse.
-- **Retournement & action automatiques** : retournement après *X* secondes (ou **Mode « Indice »** : affiche la structure du verso avec le texte caviardé sans retourner la carte, avec clic droit personnalisable par type de note : champs affichés/caviardés/masqués, 1re lettre de chaque ligne caviardée, affichage du séparateur « Indice », règles de temps et retournement automatique après *X* secondes d'indice), action automatique configurable (`none`, `again`, `good`, `bury`), et option `auto_skip` dès la face question.
+- **Indice, retournement & action automatiques** : deux minuteries indépendantes sur la question — **Afficher l'indice après** (*X* s, par défaut 10 s, `0` = désactivé) et **Afficher la réponse après** (*Y* s, par défaut 25 s, `0` = désactivé) — suivies d'une action automatique configurable (`none`, `again`, `good`, `bury`) et de l'option `auto_skip` dès la face question.
 - **Bouton & raccourci « Plus de temps »** : prolonge ou suspend le chronomètre (`P` par défaut).
 - **Pauses intelligentes** : arrêt automatique pendant une saisie clavier (`sfm_stop_on_typing`) ou l'ouverture d'un dialogue.
-- **Surcharges par groupe d'options de paquet** (`sfm_use_deck_conf_overrides`) : prend en charge `autoAlert`, `autoAnswer`, `autoAgain`, `autoAction`, `autoSkip` et `autoAlertAnswer`.
+- **Surcharges par groupe d'options de paquet** (`sfm_use_deck_conf_overrides`) : prend en charge `autoAlert`, `autoHint`, `autoAnswer`, `autoAgain`, `autoAction`, `autoSkip` et `autoAlertAnswer`.
 
-### 3. Bascules rapides (`Outils > Alerte Fatigue`)
+### 3. Mode « Indice » — Caviardage structuré du verso
+- **Activation directe par minuterie** : réglez simplement **Afficher l'indice après** (*X* s) pour afficher la charpente de la carte avec le texte caviardé sans retourner la carte (`0` = désactivé).
+- **Configuration par type de note (clic droit)** : choisissez champ par champ ce qui est *affiché*, *caviardé* ou *masqué*, ainsi que les règles de temps associées.
+- **Aide progressive** : option pour afficher la **1re lettre** de chaque ligne caviardée, séparateur visuel « Indice », et retournement complet automatique via **Afficher la réponse après** (*Y* s).
+
+![Aperçu du Mode Indice (verso caviardé avec 1re lettre)](docs/images/hint_mode_preview.png)
+![Configuration du Mode Indice par type de note](docs/images/hint_config_dialog.png)
+
+### 4. Bascules rapides (`Outils > Alerte Fatigue`)
 Activez/désactivez en 1 clic : la détection de fatigue, le mode Speed Focus, les animations visuelles et le mode « Indice ».
 
 ---
