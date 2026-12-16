@@ -4,10 +4,11 @@ Provides clean, tabbed configuration of fatigue detection ("Général" and "Para
 and Speed Focus parameters with distinct Red/Green card thresholds and automatic Light/Dark theme integration.
 """
 from aqt.qt import (
-    QDialog, QVBoxLayout, QHBoxLayout, QGridLayout, QFormLayout,
+    QAbstractSpinBox, QDialog, QVBoxLayout, QHBoxLayout, QGridLayout, QFormLayout,
     QLabel, QPushButton, QSpinBox, QDoubleSpinBox,
     QCheckBox, QComboBox, QLineEdit, QFrame, QTabWidget,
-    QWidget, QSizePolicy, QEvent, Qt, QFont
+    QScrollArea, QMessageBox, QWidget, QSizePolicy, QEvent,
+    QKeySequence, QShortcut, Qt, QFont
 )
 from .config import get_config, save_config, DEFAULTS
 from .logger import log
@@ -82,13 +83,52 @@ def get_theme_colors(is_dark: bool) -> dict:
     }
 
 
+def bind_ctrl_enter_save(dialog: QDialog, on_save, save_btn: QPushButton | None = None) -> list:
+    """Bind Ctrl+Return and Ctrl+Enter to trigger `on_save` within `dialog`."""
+    if save_btn is not None:
+        save_btn.setToolTip(f"{save_btn.text()} (Ctrl+Enter)")
+    shortcuts = []
+    win_ctx = getattr(Qt.ShortcutContext, "WindowShortcut", None) or getattr(Qt, "WindowShortcut", None)
+    for seq in ("Ctrl+Return", "Ctrl+Enter"):
+        try:
+            sc = QShortcut(QKeySequence(seq), dialog)
+            if win_ctx is not None:
+                sc.setContext(win_ctx)
+            sc.activated.connect(on_save)
+            shortcuts.append(sc)
+        except Exception:
+            pass
+    dialog._ctrl_enter_shortcuts = shortcuts
+    return shortcuts
+
+
+def is_ctrl_enter_event(event) -> bool:
+    """Return True if `event` corresponds to Ctrl+Return or Ctrl+Enter."""
+    ctrl_mod = getattr(Qt.KeyboardModifier, "ControlModifier", None) or getattr(Qt, "ControlModifier", 0)
+    key_ret = getattr(Qt.Key, "Key_Return", None) or getattr(Qt, "Key_Return", 0)
+    key_ent = getattr(Qt.Key, "Key_Enter", None) or getattr(Qt, "Key_Enter", 0)
+    try:
+        return bool(event.modifiers() & ctrl_mod) and event.key() in (key_ret, key_ent)
+    except Exception:
+        return False
+
+
+def commit_spinboxes(dialog: QDialog) -> None:
+    """Commit any uncommitted text in QSpinBox/QDoubleSpinBox children before saving."""
+    for sb in dialog.findChildren(QAbstractSpinBox):
+        try:
+            sb.interpretText()
+        except Exception:
+            pass
+
+
 class FatigueSettingsDialog(QDialog):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setObjectName("FatigueSettingsDialog")
         self.setWindowTitle(tr("settings_window_title"))
-        self.resize(900, 740)
-        self.setMinimumSize(820, 680)
+        self.resize(880, 720)
+        self.setMinimumSize(700, 540)
         self.setModal(True)
 
         cfg = get_config()
@@ -126,8 +166,8 @@ class FatigueSettingsDialog(QDialog):
 
         self.tabs = QTabWidget()
         self.tabs.setObjectName("settingsTabs")
-        self.tabs.addTab(self._build_general_tab(cfg), tr("settings_tab_general").replace("&", "&&"))
-        self.tabs.addTab(self._build_advanced_tab(cfg), tr("settings_tab_advanced").replace("&", "&&"))
+        self.tabs.addTab(self._wrap_tab_scroll(self._build_general_tab(cfg)), tr("settings_tab_general").replace("&", "&&"))
+        self.tabs.addTab(self._wrap_tab_scroll(self._build_advanced_tab(cfg)), tr("settings_tab_advanced").replace("&", "&&"))
         content_layout.addWidget(self.tabs)
 
         root.addWidget(content_wrap, 1)
@@ -142,7 +182,7 @@ class FatigueSettingsDialog(QDialog):
         btn_reset = QPushButton(tr("btn_reset"))
         btn_reset.setObjectName("btnReset")
         btn_reset.setToolTip(tr("btn_reset_tip"))
-        btn_reset.clicked.connect(self._reset_defaults)
+        btn_reset.clicked.connect(self._confirm_reset_defaults)
         footer_layout.addWidget(btn_reset)
 
         footer_layout.addStretch()
@@ -165,6 +205,7 @@ class FatigueSettingsDialog(QDialog):
         self._updating_theme = False
         self._on_toggle_fatigue(self.chk_enabled.isChecked())
         self._on_toggle_sfm(self.chk_sfm_enabled.isChecked())
+        bind_ctrl_enter_save(self, self._save, btn_save)
         self._apply_tooltip_duration(30000)
         self.update_theme()
 
@@ -244,6 +285,8 @@ class FatigueSettingsDialog(QDialog):
         ]
         for col_idx, (lbl_text, spin_w) in enumerate(cool_items):
             lbl = QLabel(lbl_text)
+            if spin_w.toolTip():
+                lbl.setToolTip(spin_w.toolTip())
             cool_grid.addWidget(lbl, 0, col_idx, Qt.AlignmentFlag.AlignLeft)
             cool_grid.addWidget(spin_w, 1, col_idx, Qt.AlignmentFlag.AlignLeft)
 
@@ -281,6 +324,12 @@ class FatigueSettingsDialog(QDialog):
         self.chk_sfm_separate_red.toggled.connect(self._on_toggle_sfm_separate_red)
         timers_body.addWidget(self.chk_sfm_separate_red)
 
+        self.chk_sfm_hint_enabled = QCheckBox(tr("sfm_lbl_hint_enabled"))
+        self.chk_sfm_hint_enabled.setChecked(cfg.get("sfm_hint_enabled", True))
+        self.chk_sfm_hint_enabled.setToolTip(tr("sfm_tip_hint_enabled"))
+        self.chk_sfm_hint_enabled.toggled.connect(self._on_toggle_sfm_hint)
+        timers_body.addWidget(self.chk_sfm_hint_enabled)
+
         sfm_grid = QGridLayout()
         sfm_grid.setHorizontalSpacing(10)
         sfm_grid.setVerticalSpacing(7)
@@ -303,18 +352,24 @@ class FatigueSettingsDialog(QDialog):
             cfg.get("sfm_red_alert_question_sec", cfg.get("sfm_alert_question_sec", 0)),
             unit_sec, disabled_txt, tr("sfm_tip_alert_question"), width=126
         )
-        sfm_grid.addWidget(QLabel(tr("sfm_lbl_alert_question")), 1, 0)
+        sfm_grid.addWidget(self._make_tip_label(tr("sfm_lbl_alert_question"), tr("sfm_tip_alert_question")), 1, 0)
         sfm_grid.addWidget(self.spin_alert_question, 1, 1)
         sfm_grid.addWidget(self.spin_red_alert_question, 1, 2)
 
-        self.spin_hint_sec = self._make_sec_spin(
-            cfg.get("sfm_hint_sec", 10), unit_sec, disabled_txt, tr("sfm_tip_hint_delay"), width=126
+        self.spin_hint_sec = self._make_spin(
+            0, 300, cfg.get("sfm_hint_sec", 10), f" {unit_sec}", tr("sfm_tip_hint_delay"), width=126
         )
-        self.spin_red_hint_sec = self._make_sec_spin(
+        self.spin_hint_sec.setSpecialValueText(tr("sfm_hint_immediate"))
+        self.spin_red_hint_sec = self._make_spin(
+            0,
+            300,
             cfg.get("sfm_red_hint_sec", cfg.get("sfm_hint_sec", 10)),
-            unit_sec, disabled_txt, tr("sfm_tip_hint_delay"), width=126
+            f" {unit_sec}",
+            tr("sfm_tip_hint_delay"),
+            width=126,
         )
-        sfm_grid.addWidget(QLabel(tr("sfm_lbl_hint_delay")), 2, 0)
+        self.spin_red_hint_sec.setSpecialValueText(tr("sfm_hint_immediate"))
+        sfm_grid.addWidget(self._make_tip_label(tr("sfm_lbl_hint_delay"), tr("sfm_tip_hint_delay")), 2, 0)
         sfm_grid.addWidget(self.spin_hint_sec, 2, 1)
         sfm_grid.addWidget(self.spin_red_hint_sec, 2, 2)
 
@@ -325,7 +380,7 @@ class FatigueSettingsDialog(QDialog):
             cfg.get("sfm_red_auto_reveal_sec", cfg.get("sfm_auto_reveal_sec", 25)),
             unit_sec, disabled_txt, tr("sfm_tip_auto_reveal"), width=126
         )
-        sfm_grid.addWidget(QLabel(tr("sfm_lbl_auto_reveal")), 3, 0)
+        sfm_grid.addWidget(self._make_tip_label(tr("sfm_lbl_auto_reveal"), tr("sfm_tip_auto_reveal")), 3, 0)
         sfm_grid.addWidget(self.spin_auto_reveal, 3, 1)
         sfm_grid.addWidget(self.spin_red_auto_reveal, 3, 2)
 
@@ -336,7 +391,7 @@ class FatigueSettingsDialog(QDialog):
             cfg.get("sfm_red_alert_answer_sec", cfg.get("sfm_alert_answer_sec", 15)),
             unit_sec, disabled_txt, tr("sfm_tip_alert_answer"), width=126
         )
-        sfm_grid.addWidget(QLabel(tr("sfm_lbl_alert_answer")), 4, 0)
+        sfm_grid.addWidget(self._make_tip_label(tr("sfm_lbl_alert_answer"), tr("sfm_tip_alert_answer")), 4, 0)
         sfm_grid.addWidget(self.spin_alert_answer, 4, 1)
         sfm_grid.addWidget(self.spin_red_alert_answer, 4, 2)
 
@@ -347,7 +402,7 @@ class FatigueSettingsDialog(QDialog):
             cfg.get("sfm_red_auto_action_sec", cfg.get("sfm_auto_action_sec", 0)),
             unit_sec, disabled_txt, tr("sfm_tip_auto_action_delay"), width=126
         )
-        sfm_grid.addWidget(QLabel(tr("sfm_lbl_auto_action_delay")), 5, 0)
+        sfm_grid.addWidget(self._make_tip_label(tr("sfm_lbl_auto_action_delay"), tr("sfm_tip_auto_action_delay")), 5, 0)
         sfm_grid.addWidget(self.spin_auto_action_delay, 5, 1)
         sfm_grid.addWidget(self.spin_red_auto_action_delay, 5, 2)
 
@@ -364,7 +419,7 @@ class FatigueSettingsDialog(QDialog):
         self.combo_auto_action.setToolTip(tr("sfm_tip_auto_action"))
         self.combo_auto_action.setFixedWidth(262)
         self.combo_auto_action.currentIndexChanged.connect(self._update_sfm_action_state)
-        sfm_grid.addWidget(QLabel(tr("sfm_lbl_auto_action")), 6, 0)
+        sfm_grid.addWidget(self._make_tip_label(tr("sfm_lbl_auto_action"), tr("sfm_tip_auto_action")), 6, 0)
         sfm_grid.addWidget(self.combo_auto_action, 6, 1, 1, 2)
 
         self.chk_auto_skip = QCheckBox(tr("sfm_lbl_auto_skip"))
@@ -373,6 +428,24 @@ class FatigueSettingsDialog(QDialog):
         sfm_grid.addWidget(self.chk_auto_skip, 7, 0, 1, 3)
 
         timers_body.addLayout(sfm_grid)
+
+        self.lbl_sfm_timing_warn = QLabel(tr("sfm_timing_warn_hint_ge_reveal"))
+        self.lbl_sfm_timing_warn.setObjectName("timingWarningLabel")
+        self.lbl_sfm_timing_warn.setWordWrap(True)
+        timers_body.addWidget(self.lbl_sfm_timing_warn)
+
+        for sig in (
+            self.chk_sfm_enabled.toggled,
+            self.chk_sfm_hint_enabled.toggled,
+            self.chk_sfm_separate_red.toggled,
+            self.spin_hint_sec.valueChanged,
+            self.spin_red_hint_sec.valueChanged,
+            self.spin_auto_reveal.valueChanged,
+            self.spin_red_auto_reveal.valueChanged,
+        ):
+            sig.connect(self._update_sfm_timing_warning)
+        self._update_sfm_timing_warning()
+
         timers_body.addStretch()
         grid.addWidget(self.card_sfm_timers, 0, 0)
 
@@ -397,12 +470,20 @@ class FatigueSettingsDialog(QDialog):
         form_opts.addRow(self.chk_show_more_time)
 
         self.edit_hotkey = QLineEdit()
-        self.edit_hotkey.setMaxLength(1)
-        self.edit_hotkey.setFixedWidth(54)
+        self.edit_hotkey.setMaxLength(16)
+        self.edit_hotkey.setFixedWidth(84)
         self.edit_hotkey.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.edit_hotkey.setText(cfg.get("sfm_hotkey_more_time", "p"))
+        self.edit_hotkey.setText(cfg.get("sfm_hotkey_more_time", "Alt+P"))
         self.edit_hotkey.setToolTip(tr("sfm_tip_hotkey"))
-        form_opts.addRow(tr("sfm_lbl_hotkey"), self.edit_hotkey)
+        self._add_form_row_with_tip(form_opts, tr("sfm_lbl_hotkey"), self.edit_hotkey)
+
+        self.edit_hint_hotkey = QLineEdit()
+        self.edit_hint_hotkey.setMaxLength(16)
+        self.edit_hint_hotkey.setFixedWidth(72)
+        self.edit_hint_hotkey.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.edit_hint_hotkey.setText(cfg.get("sfm_hotkey_show_hint", "c"))
+        self.edit_hint_hotkey.setToolTip(tr("sfm_tip_hint_hotkey"))
+        self._add_form_row_with_tip(form_opts, tr("sfm_lbl_hint_hotkey"), self.edit_hint_hotkey)
 
         self.chk_stop_on_typing = QCheckBox(tr("sfm_lbl_stop_typing"))
         self.chk_stop_on_typing.setChecked(cfg.get("sfm_stop_on_typing", True))
@@ -463,7 +544,7 @@ class FatigueSettingsDialog(QDialog):
             cfg.get("red_time_ratio_threshold", cfg.get("time_ratio_threshold", 2.0)),
             tr("unit_x_baseline"), tr("settings_tip_time_ratio")
         )
-        thresh_grid.addWidget(QLabel(tr("settings_lbl_time_ratio")), 1, 0)
+        thresh_grid.addWidget(self._make_tip_label(tr("settings_lbl_time_ratio"), tr("settings_tip_time_ratio")), 1, 0)
         thresh_grid.addWidget(self.spin_time_ratio, 1, 1)
         thresh_grid.addWidget(self.spin_red_time_ratio, 1, 2)
 
@@ -474,7 +555,7 @@ class FatigueSettingsDialog(QDialog):
             cfg.get("red_error_rate_threshold", cfg.get("error_rate_threshold", 0.75)),
             tr("settings_tip_error_rate")
         )
-        thresh_grid.addWidget(QLabel(tr("settings_lbl_error_rate")), 2, 0)
+        thresh_grid.addWidget(self._make_tip_label(tr("settings_lbl_error_rate"), tr("settings_tip_error_rate")), 2, 0)
         thresh_grid.addWidget(self.spin_error_rate, 2, 1)
         thresh_grid.addWidget(self.spin_red_error_rate, 2, 2)
 
@@ -493,13 +574,13 @@ class FatigueSettingsDialog(QDialog):
             tr("settings_section_detect_sub"),
         )
         self.spin_window = self._make_spin(3, 20, cfg.get("window_size", 5), f" {unit_cards}", tr("settings_tip_window"))
-        form_detect.addRow(tr("settings_lbl_window"), self.spin_window)
+        self._add_form_row_with_tip(form_detect, tr("settings_lbl_window"), self.spin_window)
 
         self.spin_baseline = self._make_spin(5, 50, cfg.get("baseline_cards", 10), f" {unit_cards}", tr("settings_tip_baseline"))
-        form_detect.addRow(tr("settings_lbl_baseline"), self.spin_baseline)
+        self._add_form_row_with_tip(form_detect, tr("settings_lbl_baseline"), self.spin_baseline)
 
         self.spin_min_cards = self._make_spin(5, 100, cfg.get("min_cards_before_alert", 15), f" {unit_cards}", tr("settings_tip_min_cards"))
-        form_detect.addRow(tr("settings_lbl_min_cards"), self.spin_min_cards)
+        self._add_form_row_with_tip(form_detect, tr("settings_lbl_min_cards"), self.spin_min_cards)
         bottom_grid.addWidget(self.card_detect, 0, 0)
 
         self.card_revlog, form_revlog = self._create_card(
@@ -512,7 +593,7 @@ class FatigueSettingsDialog(QDialog):
         form_revlog.addRow(self.chk_use_revlog)
 
         self.spin_revlog_days = self._make_spin(1, 90, cfg.get("revlog_baseline_days", 14), f" {tr('unit_days')}", tr("settings_tip_revlog_days"))
-        form_revlog.addRow(tr("settings_lbl_revlog_days"), self.spin_revlog_days)
+        self._add_form_row_with_tip(form_revlog, tr("settings_lbl_revlog_days"), self.spin_revlog_days)
         bottom_grid.addWidget(self.card_revlog, 0, 1)
 
         layout.addLayout(bottom_grid)
@@ -522,6 +603,27 @@ class FatigueSettingsDialog(QDialog):
     # ------------------------------------------------------------------
     # Widget Helpers
     # ------------------------------------------------------------------
+    @staticmethod
+    def _wrap_tab_scroll(page: QWidget) -> QScrollArea:
+        scroll = QScrollArea()
+        scroll.setObjectName("tabScroll")
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        scroll.setWidget(page)
+        return scroll
+
+    @staticmethod
+    def _make_tip_label(text: str, tip: str = "") -> QLabel:
+        lbl = QLabel(text)
+        if tip:
+            lbl.setToolTip(tip)
+        return lbl
+
+    @classmethod
+    def _add_form_row_with_tip(cls, form: QFormLayout, label_text: str, field: QWidget):
+        lbl = cls._make_tip_label(label_text, field.toolTip())
+        form.addRow(lbl, field)
+
     def _create_master_bar(self) -> tuple[QFrame, QHBoxLayout]:
         bar = QFrame()
         bar.setObjectName("masterBar")
@@ -645,6 +747,7 @@ class FatigueSettingsDialog(QDialog):
     def _on_toggle_separate_red(self, checked: bool):
         fatigue_on = self.chk_enabled.isChecked()
         red_on = fatigue_on and checked
+        self.lbl_thresh_green_col.setText(tr("settings_col_green") if checked else tr("settings_col_all"))
         self.lbl_thresh_red_col.setEnabled(red_on)
         self.spin_red_time_ratio.setEnabled(red_on)
         self.spin_red_error_rate.setEnabled(red_on)
@@ -655,6 +758,7 @@ class FatigueSettingsDialog(QDialog):
     def _on_toggle_sfm(self, checked: bool):
         for w in (
             self.chk_sfm_separate_red,
+            self.chk_sfm_hint_enabled,
             self.lbl_sfm_green_col,
             self.chk_sfm_sound,
             self.chk_sfm_visual,
@@ -671,15 +775,43 @@ class FatigueSettingsDialog(QDialog):
             w.setEnabled(checked)
         self._on_toggle_sfm_separate_red(self.chk_sfm_separate_red.isChecked())
 
+    def _on_toggle_sfm_hint(self, _checked: bool = False):
+        self._update_sfm_hint_state()
+
+    def _update_sfm_hint_state(self):
+        sfm_on = self.chk_sfm_enabled.isChecked()
+        sep_red = self.chk_sfm_separate_red.isChecked()
+        hint_on = self.chk_sfm_hint_enabled.isChecked()
+        self.spin_hint_sec.setEnabled(sfm_on and hint_on)
+        self.spin_red_hint_sec.setEnabled(sfm_on and sep_red and hint_on)
+
     def _on_toggle_sfm_separate_red(self, checked: bool):
         sfm_on = self.chk_sfm_enabled.isChecked()
         red_on = sfm_on and checked
+        self.lbl_sfm_green_col.setText(tr("settings_col_green_short") if checked else tr("settings_col_all"))
         self.lbl_sfm_red_col.setEnabled(red_on)
         self.spin_red_alert_question.setEnabled(red_on)
-        self.spin_red_hint_sec.setEnabled(red_on)
         self.spin_red_auto_reveal.setEnabled(red_on)
         self.spin_red_alert_answer.setEnabled(red_on)
+        self._update_sfm_hint_state()
         self._update_sfm_action_state()
+
+    def _update_sfm_timing_warning(self, *_args):
+        if not hasattr(self, "lbl_sfm_timing_warn"):
+            return
+        if not (self.chk_sfm_enabled.isChecked() and self.chk_sfm_hint_enabled.isChecked()):
+            self.lbl_sfm_timing_warn.setVisible(False)
+            return
+        green_warn = (
+            self.spin_auto_reveal.value() > 0
+            and self.spin_hint_sec.value() >= self.spin_auto_reveal.value()
+        )
+        red_warn = (
+            self.chk_sfm_separate_red.isChecked()
+            and self.spin_red_auto_reveal.value() > 0
+            and self.spin_red_hint_sec.value() >= self.spin_red_auto_reveal.value()
+        )
+        self.lbl_sfm_timing_warn.setVisible(green_warn or red_warn)
 
     def _update_sfm_action_state(self):
         sfm_on = self.chk_sfm_enabled.isChecked()
@@ -706,6 +838,7 @@ class FatigueSettingsDialog(QDialog):
             dark = is_dark_theme()
             self._last_dark = dark
             c = get_theme_colors(dark)
+            warn_color = "#fbbf24" if dark else "#d97706"
             self.setStyleSheet(f"""
             QDialog#FatigueSettingsDialog {{
                 background-color: {c['bg']};
@@ -726,8 +859,10 @@ class FatigueSettingsDialog(QDialog):
                 color: {c['text_muted']};
                 font-size: 12px;
             }}
-            QWidget#contentWrap, QWidget#tabPage {{
+            QWidget#contentWrap, QWidget#tabPage,
+            QScrollArea#tabScroll, QScrollArea#tabScroll > QWidget > QWidget {{
                 background-color: {c['bg']};
+                border: none;
             }}
             QTabWidget#settingsTabs::pane {{
                 border: 1px solid {c['border']};
@@ -766,8 +901,12 @@ class FatigueSettingsDialog(QDialog):
                 border: none;
             }}
             QDialog#FatigueSettingsDialog QLabel#cardTitle {{
-                color: {c['accent']};
+                color: {c['text']};
                 font-size: 13px;
+            }}
+            QDialog#FatigueSettingsDialog QLabel#timingWarningLabel {{
+                color: {warn_color};
+                font-size: 11px;
             }}
             QDialog#FatigueSettingsDialog QLabel#cardSub {{
                 color: {c['text_subtle']};
@@ -821,21 +960,6 @@ class FatigueSettingsDialog(QDialog):
             QCheckBox:disabled {{
                 color: {c['text_disabled']};
             }}
-            QCheckBox::indicator {{
-                width: 17px;
-                height: 17px;
-                border-radius: 4px;
-                border: 1px solid {c['border_input']};
-                background-color: {c['input_bg']};
-            }}
-            QCheckBox::indicator:checked {{
-                background-color: {c['accent']};
-                border-color: {c['accent']};
-            }}
-            QCheckBox::indicator:disabled {{
-                background-color: {c['surface_alt']};
-                border-color: {c['border']};
-            }}
             QFrame#footerContainer {{
                 background-color: {c['surface']};
                 border-top: 1px solid {c['border']};
@@ -880,10 +1004,18 @@ class FatigueSettingsDialog(QDialog):
         finally:
             self._updating_theme = False
 
+    def keyPressEvent(self, event):
+        if is_ctrl_enter_event(event):
+            event.accept()
+            self._save()
+            return
+        super().keyPressEvent(event)
+
     # ------------------------------------------------------------------
     # Save & Reset
     # ------------------------------------------------------------------
     def _save(self):
+        commit_spinboxes(self)
         cfg = get_config()
         cfg["enabled"] = self.chk_enabled.isChecked()
         cfg["window_size"] = self.spin_window.value()
@@ -905,6 +1037,7 @@ class FatigueSettingsDialog(QDialog):
         cfg["sfm_sound_enabled"] = self.chk_sfm_sound.isChecked()
         cfg["sfm_visual_enabled"] = self.chk_sfm_visual.isChecked()
         cfg["sfm_separate_red_thresholds"] = self.chk_sfm_separate_red.isChecked()
+        cfg["sfm_hint_enabled"] = self.chk_sfm_hint_enabled.isChecked()
         cfg["sfm_alert_question_sec"] = self.spin_alert_question.value()
         cfg["sfm_hint_sec"] = self.spin_hint_sec.value()
         cfg["sfm_auto_reveal_sec"] = self.spin_auto_reveal.value()
@@ -921,13 +1054,27 @@ class FatigueSettingsDialog(QDialog):
         cfg["sfm_auto_action"] = str(self.combo_auto_action.currentData() or "again").lower()
         cfg["sfm_auto_skip"] = self.chk_auto_skip.isChecked()
         cfg["sfm_show_more_time_button"] = self.chk_show_more_time.isChecked()
-        cfg["sfm_hotkey_more_time"] = self.edit_hotkey.text().strip().lower() or "p"
+        raw_hk = self.edit_hotkey.text().strip()
+        cfg["sfm_hotkey_more_time"] = (raw_hk.lower() if len(raw_hk) == 1 else raw_hk) or "Alt+P"
+        raw_hint_hk = self.edit_hint_hotkey.text().strip()
+        cfg["sfm_hotkey_show_hint"] = (raw_hint_hk.lower() if len(raw_hint_hk) == 1 else raw_hint_hk) or "c"
         cfg["sfm_stop_on_typing"] = self.chk_stop_on_typing.isChecked()
         cfg["sfm_use_deck_conf_overrides"] = self.chk_use_deck_conf.isChecked()
 
         save_config(cfg)
         log("Settings: saved by user.")
         self.accept()
+
+    def _confirm_reset_defaults(self):
+        reply = QMessageBox.question(
+            self,
+            tr("btn_reset_confirm_title"),
+            tr("btn_reset_confirm_msg"),
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
+            QMessageBox.StandardButton.Cancel,
+        )
+        if reply == QMessageBox.StandardButton.Yes:
+            self._reset_defaults()
 
     def _reset_defaults(self):
         self.chk_enabled.setChecked(DEFAULTS.get("enabled", True))
@@ -950,6 +1097,7 @@ class FatigueSettingsDialog(QDialog):
         self.chk_sfm_sound.setChecked(DEFAULTS.get("sfm_sound_enabled", True))
         self.chk_sfm_visual.setChecked(DEFAULTS.get("sfm_visual_enabled", True))
         self.chk_sfm_separate_red.setChecked(DEFAULTS.get("sfm_separate_red_thresholds", True))
+        self.chk_sfm_hint_enabled.setChecked(DEFAULTS.get("sfm_hint_enabled", True))
         self.spin_alert_question.setValue(DEFAULTS.get("sfm_alert_question_sec", 0))
         self.spin_hint_sec.setValue(DEFAULTS.get("sfm_hint_sec", 10))
         self.spin_auto_reveal.setValue(DEFAULTS.get("sfm_auto_reveal_sec", 25))
@@ -967,7 +1115,8 @@ class FatigueSettingsDialog(QDialog):
                 break
         self.chk_auto_skip.setChecked(DEFAULTS.get("sfm_auto_skip", False))
         self.chk_show_more_time.setChecked(DEFAULTS.get("sfm_show_more_time_button", True))
-        self.edit_hotkey.setText(DEFAULTS.get("sfm_hotkey_more_time", "p"))
+        self.edit_hotkey.setText(DEFAULTS.get("sfm_hotkey_more_time", "Alt+P"))
+        self.edit_hint_hotkey.setText(DEFAULTS.get("sfm_hotkey_show_hint", "c"))
         self.chk_stop_on_typing.setChecked(DEFAULTS.get("sfm_stop_on_typing", True))
         self.chk_use_deck_conf.setChecked(DEFAULTS.get("sfm_use_deck_conf_overrides", True))
 

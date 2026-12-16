@@ -7,9 +7,17 @@
       "id": "fatigue_alert.more_time",
       "label": "Pause / Plus de temps (Speed Focus)",
       "scope": "reviewer",
-      "default": "p",
-      "fallbacks": ["Alt+P", "Ctrl+Shift+P", "t"],
+      "default": "Alt+P",
+      "fallbacks": ["Ctrl+Shift+P", "Shift+P"],
       "config_key": "sfm_hotkey_more_time"
+    },
+    {
+      "id": "fatigue_alert.show_hint",
+      "label": "Afficher le caviardage / Mode Indice (Révision)",
+      "scope": "reviewer",
+      "default": "c",
+      "fallbacks": ["h", "Alt+C", "Ctrl+Shift+C"],
+      "config_key": "sfm_hotkey_show_hint"
     }
   ]
 }

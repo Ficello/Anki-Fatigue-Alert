@@ -216,6 +216,10 @@ def _show_alert():
                 analyzer.handle_feedback(feedback)
                 if feedback == "true_positive":
                     log("Alert: user confirmed fatigue — pausing session.")
+                    if mw and getattr(mw, "reviewer", None):
+                        suspend_timers(mw.reviewer)
+                    if mw and getattr(mw, "state", None) == "review" and hasattr(mw, "moveToState"):
+                        mw.moveToState("overview")
                 elif feedback == "weak_positive":
                     log("Alert: user is fatigued but continues.")
                 elif feedback == "false_positive":
@@ -231,11 +235,19 @@ def _show_alert():
         dialog.feedback_given.connect(_on_feedback)
         dialog.finished.connect(_on_dialog_finished)
 
-        # Position dialog at top-right of Anki window
+        # Position dialog at top-right of Anki window, clamped to active screen
         if mw and mw.isVisible():
+            dialog.adjustSize()
             mw_geom = mw.geometry()
-            x = mw_geom.right() - dialog.sizeHint().width() - 20
+            dlg_w = dialog.width() or dialog.sizeHint().width()
+            dlg_h = dialog.height() or dialog.sizeHint().height()
+            x = mw_geom.right() - dlg_w - 20
             y = mw_geom.top() + 60
+            screen = mw.screen() if hasattr(mw, "screen") else None
+            if screen is not None:
+                avail = screen.availableGeometry()
+                x = max(avail.left() + 8, min(x, avail.right() - dlg_w - 8))
+                y = max(avail.top() + 8, min(y, avail.bottom() - dlg_h - 8))
             dialog.move(x, y)
 
         dialog.show()
@@ -394,49 +406,17 @@ def _toggle_sfm_visual_enabled():
     log(f"Speed Focus animations {'enabled' if new_state else 'disabled'} by user.")
 
 
-_last_hint_sec_backup: int | None = None
-_last_red_hint_sec_backup: int | None = None
-
-
 def _is_hint_enabled(cfg: dict) -> bool:
-    if int(cfg.get("sfm_hint_sec", 0) or 0) > 0:
-        return True
-    if bool(cfg.get("sfm_separate_red_thresholds", True)) and int(cfg.get("sfm_red_hint_sec", 0) or 0) > 0:
-        return True
-    return False
+    return bool(cfg.get("sfm_hint_enabled", True))
 
 
 def _toggle_sfm_hint_mode():
-    """Toggle Speed Focus Hint preview via sfm_hint_sec (>0 vs 0), preserving per-card-color choices."""
-    global _last_hint_sec_backup, _last_red_hint_sec_backup
-    from .config import DEFAULTS, save_config
-
+    """Toggle global Hint Mode enabled state without overwriting per-card delays."""
     cfg = get_config()
-    sep_red = bool(cfg.get("sfm_separate_red_thresholds", True))
-    currently_on = _is_hint_enabled(cfg)
-    if currently_on:
-        _last_hint_sec_backup = int(cfg.get("sfm_hint_sec", 0) or 0)
-        cfg["sfm_hint_sec"] = 0
-        if sep_red:
-            _last_red_hint_sec_backup = int(cfg.get("sfm_red_hint_sec", 0) or 0)
-            cfg["sfm_red_hint_sec"] = 0
-        new_state = False
-    else:
-        g_bak = _last_hint_sec_backup
-        r_bak = _last_red_hint_sec_backup
-        if sep_red:
-            has_backup = (g_bak is not None and g_bak > 0) or (r_bak is not None and r_bak > 0)
-            if has_backup:
-                cfg["sfm_hint_sec"] = g_bak if (g_bak is not None and g_bak > 0) else 0
-                cfg["sfm_red_hint_sec"] = r_bak if (r_bak is not None and r_bak > 0) else 0
-            else:
-                cfg["sfm_hint_sec"] = DEFAULTS["sfm_hint_sec"]
-                cfg["sfm_red_hint_sec"] = DEFAULTS["sfm_red_hint_sec"]
-        else:
-            cfg["sfm_hint_sec"] = g_bak if (g_bak is not None and g_bak > 0) else DEFAULTS["sfm_hint_sec"]
-        new_state = True
+    new_state = not bool(cfg.get("sfm_hint_enabled", True))
+    set_value("sfm_hint_enabled", new_state)
+    cfg["sfm_hint_enabled"] = new_state
 
-    save_config(cfg)
     sync_menu_states(cfg)
     _refresh_active_reviewer_sfm(cfg)
 
@@ -516,6 +496,12 @@ def init_addon():
 
     register_menu_sync_callback(sync_menu_states)
     init_speed_focus()
+
+    try:
+        if mw and hasattr(mw, "addonManager") and hasattr(mw.addonManager, "setConfigAction"):
+            mw.addonManager.setConfigAction(__name__, _open_settings)
+    except Exception:
+        pass
 
     log("Fatigue Alert addon initialized.")
 

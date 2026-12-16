@@ -240,31 +240,134 @@ function faSfmEnsureHintStyles() {
 
     #fa-sfm-hint-container img,
     #fa-sfm-hint-container svg,
-    #fa-sfm-hint-container mjx-container,
-    #fa-sfm-hint-container .MathJax,
-    #fa-sfm-hint-container .katex,
     [data-fa-hint-cloze="1"] img,
-    [data-fa-hint-cloze="1"] svg,
-    [data-fa-hint-cloze="1"] mjx-container,
-    [data-fa-hint-cloze="1"] .MathJax,
-    [data-fa-hint-cloze="1"] .katex {
+    [data-fa-hint-cloze="1"] svg {
       filter: blur(16px) grayscale(0.45) !important;
       opacity: 0.5 !important;
       pointer-events: none !important;
     }
 
-    #fa-sfm-hint-container [data-fa-keep-visible="1"] img,
-    #fa-sfm-hint-container [data-fa-keep-visible="1"] svg,
-    #fa-sfm-hint-container [data-fa-keep-visible="1"] mjx-container,
-    #fa-sfm-hint-container [data-fa-keep-visible="1"] .MathJax,
-    #fa-sfm-hint-container [data-fa-keep-visible="1"] .katex,
-    [data-fa-hint-cloze="visible"] img,
-    [data-fa-hint-cloze="visible"] svg,
-    [data-fa-hint-cloze="visible"] mjx-container,
-    [data-fa-hint-cloze="visible"] .MathJax,
-    [data-fa-hint-cloze="visible"] .katex {
+    #fa-sfm-hint-container mjx-container,
+    #fa-sfm-hint-container anki-mathjax,
+    #fa-sfm-hint-container .MathJax,
+    #fa-sfm-hint-container .katex,
+    #fa-sfm-hint-container .fa-sfm-math,
+    [data-fa-hint-cloze="1"] mjx-container,
+    [data-fa-hint-cloze="1"] anki-mathjax,
+    [data-fa-hint-cloze="1"] .MathJax,
+    [data-fa-hint-cloze="1"] .katex,
+    [data-fa-hint-cloze="1"] .fa-sfm-math {
+      display: inline-block;
+      background-color: rgba(100, 116, 139, 0.28) !important;
+      border-radius: 3px !important;
+      padding: 1px 4px;
+      color: transparent !important;
+      -webkit-text-fill-color: transparent !important;
       filter: none !important;
       opacity: 1 !important;
+      pointer-events: none !important;
+      user-select: none !important;
+      -webkit-user-select: none !important;
+    }
+
+    #fa-sfm-hint-container anki-mathjax[block="true"],
+    #fa-sfm-hint-container mjx-container[display="true"],
+    [data-fa-hint-cloze="1"] anki-mathjax[block="true"],
+    [data-fa-hint-cloze="1"] mjx-container[display="true"] {
+      display: block;
+      width: fit-content;
+      margin-left: auto;
+      margin-right: auto;
+    }
+
+    .nightMode #fa-sfm-hint-container mjx-container,
+    .nightMode #fa-sfm-hint-container anki-mathjax,
+    .nightMode #fa-sfm-hint-container .MathJax,
+    .nightMode #fa-sfm-hint-container .katex,
+    .nightMode #fa-sfm-hint-container .fa-sfm-math,
+    .night_mode #fa-sfm-hint-container mjx-container,
+    .night_mode #fa-sfm-hint-container anki-mathjax,
+    .night_mode #fa-sfm-hint-container .MathJax,
+    .night_mode #fa-sfm-hint-container .katex,
+    .night_mode #fa-sfm-hint-container .fa-sfm-math {
+      background-color: rgba(148, 163, 184, 0.26) !important;
+    }
+
+    [data-fa-hint-cloze="1"] mjx-container,
+    [data-fa-hint-cloze="1"] anki-mathjax,
+    [data-fa-hint-cloze="1"] .MathJax,
+    [data-fa-hint-cloze="1"] .katex,
+    [data-fa-hint-cloze="1"] .fa-sfm-math {
+      background-color: rgba(59, 130, 246, 0.24) !important;
+    }
+
+    .nightMode [data-fa-hint-cloze="1"] mjx-container,
+    .nightMode [data-fa-hint-cloze="1"] anki-mathjax,
+    .nightMode [data-fa-hint-cloze="1"] .MathJax,
+    .nightMode [data-fa-hint-cloze="1"] .katex,
+    .nightMode [data-fa-hint-cloze="1"] .fa-sfm-math,
+    .night_mode [data-fa-hint-cloze="1"] mjx-container,
+    .night_mode [data-fa-hint-cloze="1"] anki-mathjax,
+    .night_mode [data-fa-hint-cloze="1"] .MathJax,
+    .night_mode [data-fa-hint-cloze="1"] .katex,
+    .night_mode [data-fa-hint-cloze="1"] .fa-sfm-math {
+      background-color: rgba(137, 180, 250, 0.28) !important;
+    }
+
+    #fa-sfm-hint-container mjx-container *,
+    #fa-sfm-hint-container anki-mathjax *,
+    #fa-sfm-hint-container .MathJax *,
+    #fa-sfm-hint-container .katex *,
+    #fa-sfm-hint-container .fa-sfm-math *,
+    [data-fa-hint-cloze="1"] mjx-container *,
+    [data-fa-hint-cloze="1"] anki-mathjax *,
+    [data-fa-hint-cloze="1"] .MathJax *,
+    [data-fa-hint-cloze="1"] .katex *,
+    [data-fa-hint-cloze="1"] .fa-sfm-math * {
+      opacity: 0 !important;
+      color: transparent !important;
+      -webkit-text-fill-color: transparent !important;
+    }
+
+    #fa-sfm-hint-container [data-fa-keep-visible="1"] img,
+    #fa-sfm-hint-container [data-fa-keep-visible="1"] svg,
+    [data-fa-hint-cloze="visible"] img,
+    [data-fa-hint-cloze="visible"] svg {
+      filter: none !important;
+      opacity: 1 !important;
+    }
+
+    #fa-sfm-hint-container [data-fa-keep-visible="1"] mjx-container,
+    #fa-sfm-hint-container [data-fa-keep-visible="1"] anki-mathjax,
+    #fa-sfm-hint-container [data-fa-keep-visible="1"] .MathJax,
+    #fa-sfm-hint-container [data-fa-keep-visible="1"] .katex,
+    #fa-sfm-hint-container [data-fa-keep-visible="1"] .fa-sfm-math,
+    [data-fa-hint-cloze="visible"] mjx-container,
+    [data-fa-hint-cloze="visible"] anki-mathjax,
+    [data-fa-hint-cloze="visible"] .MathJax,
+    [data-fa-hint-cloze="visible"] .katex,
+    [data-fa-hint-cloze="visible"] .fa-sfm-math {
+      background-color: transparent !important;
+      padding: 0;
+      color: inherit !important;
+      -webkit-text-fill-color: inherit !important;
+      filter: none !important;
+      opacity: 1 !important;
+    }
+
+    #fa-sfm-hint-container [data-fa-keep-visible="1"] mjx-container *,
+    #fa-sfm-hint-container [data-fa-keep-visible="1"] anki-mathjax *,
+    #fa-sfm-hint-container [data-fa-keep-visible="1"] .MathJax *,
+    #fa-sfm-hint-container [data-fa-keep-visible="1"] .katex *,
+    #fa-sfm-hint-container [data-fa-keep-visible="1"] .fa-sfm-math *,
+    [data-fa-hint-cloze="visible"] mjx-container *,
+    [data-fa-hint-cloze="visible"] anki-mathjax *,
+    [data-fa-hint-cloze="visible"] .MathJax *,
+    [data-fa-hint-cloze="visible"] .katex *,
+    [data-fa-hint-cloze="visible"] .fa-sfm-math * {
+      opacity: 1 !important;
+      color: inherit !important;
+      -webkit-text-fill-color: inherit !important;
     }
   `;
 }
@@ -297,7 +400,11 @@ function faSfmRedactSubtree(rootNode, opts) {
   }
 
   var skipTags = {
-    STYLE: true, SCRIPT: true, NOSCRIPT: true, SVG: true, MATH: true, "MJX-CONTAINER": true
+    STYLE: true, SCRIPT: true, NOSCRIPT: true, SVG: true, MATH: true,
+    "MJX-CONTAINER": true, "ANKI-MATHJAX": true
+  };
+  var mathSkipTags = {
+    SVG: true, MATH: true, "MJX-CONTAINER": true, "ANKI-MATHJAX": true
   };
   var blockTags = {
     DIV: true, P: true, LI: true, TD: true, TH: true, TR: true,
@@ -306,13 +413,105 @@ function faSfmRedactSubtree(rootNode, opts) {
     ARTICLE: true, HEADER: true, FOOTER: true, FIGCAPTION: true
   };
 
-  var lineRegex = /^(\s*(?:[•◦▪▸►–—→]|-(?=\s)|\d+[.)]\s+|[a-z]\.\s+|[a-zA-Z]\)\s+)\s*)?([\s\S]*?)(\s*)$/;
+  var lineRegex = /^(\s*(?:[•◦▪▸►–—→]|-(?=\s)|\d+[.)]\s+)\s*)?([\s\S]*?)(\s*)$/;
+  var mathRegex = /(\$\$[\s\S]+?\$\$|\\\[[\s\S]+?\\\]|\\\([\s\S]+?\\\)|\[latex\][\s\S]+?\[\/latex\]|\[\$\][\s\S]+?\[\/\$\]|\[\$\$\][\s\S]+?\[\/\$\$\])/gi;
   var state = { atLineStart: true };
+
+  function appendRedactedPlainText(frag, text) {
+    if (!text) return false;
+    var didChange = false;
+    var parts = text.split(/(\r?\n)/);
+
+    for (var p = 0; p < parts.length; p++) {
+      var part = parts[p];
+      if (!part) continue;
+      if (part === "\n" || part === "\r\n") {
+        frag.appendChild(document.createTextNode(part));
+        state.atLineStart = true;
+        continue;
+      }
+
+      var leading = "";
+      var body = "";
+      var trailing = "";
+      if (state.atLineStart) {
+        var m = lineRegex.exec(part);
+        leading = (m && m[1]) || "";
+        body = (m && m[2]) || "";
+        trailing = (m && m[3]) || "";
+      } else {
+        var mMid = /^(\s*)([\s\S]*?)(\s*)$/.exec(part);
+        leading = (mMid && mMid[1]) || "";
+        body = (mMid && mMid[2]) || "";
+        trailing = (mMid && mMid[3]) || "";
+      }
+
+      if (leading) {
+        frag.appendChild(document.createTextNode(leading));
+      }
+      if (body) {
+        if (showFirstLetter && state.atLineStart) {
+          var chars = Array.from(body);
+          var firstChar = chars[0] || "";
+          var rest = chars.slice(1).join("");
+          if (firstChar) {
+            var firstSpan = document.createElement("span");
+            firstSpan.className = "fa-sfm-first-letter";
+            firstSpan.appendChild(document.createTextNode(firstChar));
+            frag.appendChild(firstSpan);
+          }
+          if (rest) {
+            var restSpan = document.createElement("span");
+            restSpan.className = "fa-sfm-redacted";
+            restSpan.appendChild(document.createTextNode(rest.replace(/\S/g, "n")));
+            frag.appendChild(restSpan);
+          }
+          state.atLineStart = false;
+          didChange = true;
+        } else {
+          var span = document.createElement("span");
+          span.className = "fa-sfm-redacted";
+          span.appendChild(document.createTextNode(body.replace(/\S/g, "n")));
+          frag.appendChild(span);
+          state.atLineStart = false;
+          didChange = true;
+        }
+      }
+      if (trailing) {
+        frag.appendChild(document.createTextNode(trailing));
+      }
+    }
+    return didChange;
+  }
 
   function walk(node) {
     if (!node) return;
     if (node.nodeType === 1) {
-      if (skipTags[node.tagName]) return;
+      if (skipTags[node.tagName]) {
+        if (mathSkipTags[node.tagName]) {
+          state.atLineStart = false;
+        }
+        return;
+      }
+      if (
+        node.classList &&
+        (node.classList.contains("MathJax") ||
+          node.classList.contains("katex") ||
+          node.classList.contains("fa-sfm-math"))
+      ) {
+        state.atLineStart = false;
+        return;
+      }
+      if (node.tagName === "IMG" && node.classList && node.classList.contains("latex")) {
+        if (node.parentNode) {
+          var latexWrap = document.createElement("span");
+          latexWrap.className = "fa-sfm-math";
+          node.parentNode.replaceChild(latexWrap, node);
+          latexWrap.appendChild(node);
+        }
+        state.atLineStart = false;
+        return;
+      }
       if (node.getAttribute && node.getAttribute("data-fa-keep-visible") === "1") return;
       if (node.tagName === "BR" || node.tagName === "HR") {
         state.atLineStart = true;
@@ -337,67 +536,30 @@ function faSfmRedactSubtree(rootNode, opts) {
         }
         return;
       }
-      var parts = node.nodeValue.split(/(\r?\n)/);
+      var text = node.nodeValue;
       var frag = document.createDocumentFragment();
       var changed = false;
 
-      for (var p = 0; p < parts.length; p++) {
-        var part = parts[p];
-        if (!part) continue;
-        if (part === "\n" || part === "\r\n") {
-          frag.appendChild(document.createTextNode(part));
-          state.atLineStart = true;
-          continue;
-        }
-
-        var leading = "";
-        var body = "";
-        var trailing = "";
-        if (state.atLineStart) {
-          var m = lineRegex.exec(part);
-          leading = (m && m[1]) || "";
-          body = (m && m[2]) || "";
-          trailing = (m && m[3]) || "";
-        } else {
-          var mMid = /^(\s*)([\s\S]*?)(\s*)$/.exec(part);
-          leading = (mMid && mMid[1]) || "";
-          body = (mMid && mMid[2]) || "";
-          trailing = (mMid && mMid[3]) || "";
-        }
-
-        if (leading) {
-          frag.appendChild(document.createTextNode(leading));
-        }
-        if (body) {
-          if (showFirstLetter && state.atLineStart) {
-            var chars = Array.from(body);
-            var firstChar = chars[0] || "";
-            var rest = chars.slice(1).join("");
-            if (firstChar) {
-              var firstSpan = document.createElement("span");
-              firstSpan.className = "fa-sfm-first-letter";
-              firstSpan.appendChild(document.createTextNode(firstChar));
-              frag.appendChild(firstSpan);
-            }
-            if (rest) {
-              var restSpan = document.createElement("span");
-              restSpan.className = "fa-sfm-redacted";
-              restSpan.appendChild(document.createTextNode(rest.replace(/\S/g, "n")));
-              frag.appendChild(restSpan);
-            }
-            state.atLineStart = false;
-            changed = true;
-          } else {
-            var span = document.createElement("span");
-            span.className = "fa-sfm-redacted";
-            span.appendChild(document.createTextNode(body.replace(/\S/g, "n")));
-            frag.appendChild(span);
-            state.atLineStart = false;
+      mathRegex.lastIndex = 0;
+      var lastIdx = 0;
+      var mm;
+      while ((mm = mathRegex.exec(text)) !== null) {
+        if (mm.index > lastIdx) {
+          if (appendRedactedPlainText(frag, text.slice(lastIdx, mm.index))) {
             changed = true;
           }
         }
-        if (trailing) {
-          frag.appendChild(document.createTextNode(trailing));
+        var mathSpan = document.createElement("span");
+        mathSpan.className = "fa-sfm-math";
+        mathSpan.appendChild(document.createTextNode(mm[0]));
+        frag.appendChild(mathSpan);
+        state.atLineStart = false;
+        changed = true;
+        lastIdx = mathRegex.lastIndex;
+      }
+      if (lastIdx < text.length) {
+        if (appendRedactedPlainText(frag, text.slice(lastIdx))) {
+          changed = true;
         }
       }
 
@@ -533,12 +695,27 @@ function faSfmApplyEdnTagColoring(qa, container, hintCfg) {
   }
 }
 
+var FA_SFM_MEDIA_SEL = "img, svg, canvas, anki-mathjax, mjx-container, math, .MathJax, .katex, .fa-sfm-math";
+
+function faSfmTypesetMath(nodes) {
+  if (!nodes || nodes.length === 0) return;
+  try {
+    if (window.MathJax && typeof window.MathJax.typesetPromise === "function") {
+      window.MathJax.typesetPromise(nodes).catch(function () {});
+    } else if (window.MathJax && window.MathJax.Hub && typeof window.MathJax.Hub.Queue === "function") {
+      for (var i = 0; i < nodes.length; i++) {
+        window.MathJax.Hub.Queue(["Typeset", window.MathJax.Hub, nodes[i]]);
+      }
+    }
+  } catch (e) {}
+}
+
 function faSfmRemoveEmptyWrappers(startNode, stopRoot) {
   var cur = startNode;
   while (cur && cur !== stopRoot) {
     var parent = cur.parentNode;
     var hasText = faSfmNormText(cur).length > 0;
-    var hasMedia = cur.querySelector ? Boolean(cur.querySelector("img, svg, canvas")) : false;
+    var hasMedia = cur.querySelector ? Boolean(cur.querySelector(FA_SFM_MEDIA_SEL)) : false;
     if (!hasText && !hasMedia) {
       if (parent) {
         parent.removeChild(cur);
@@ -672,6 +849,7 @@ function faSfmShowRedactedHint(answerHtml, bannerLabel, ednConfig, hintOptions) 
   // Case 1: Cloze deletion cards
   if (liveClozes.length > 0 && tempClozes.length > 0) {
     var count = Math.min(liveClozes.length, tempClozes.length);
+    var typesetTargets = [];
     for (var c = 0; c < count; c++) {
       if (liveClozes[c].dataset && liveClozes[c].dataset.faOrigHtml === undefined) {
         liveClozes[c].dataset.faOrigHtml = liveClozes[c].innerHTML;
@@ -690,6 +868,7 @@ function faSfmShowRedactedHint(answerHtml, bannerLabel, ednConfig, hintOptions) 
           liveClozes[c].appendChild(clozeClone.firstChild);
         }
         liveClozes[c].setAttribute("data-fa-hint-cloze", "visible");
+        typesetTargets.push(liveClozes[c]);
       } else {
         faSfmRedactSubtree(clozeClone, redactOpts);
         liveClozes[c].innerHTML = "";
@@ -697,6 +876,7 @@ function faSfmShowRedactedHint(answerHtml, bannerLabel, ednConfig, hintOptions) 
           liveClozes[c].appendChild(clozeClone.firstChild);
         }
         liveClozes[c].setAttribute("data-fa-hint-cloze", "1");
+        typesetTargets.push(liveClozes[c]);
       }
     }
 
@@ -729,7 +909,7 @@ function faSfmShowRedactedHint(answerHtml, bannerLabel, ednConfig, hintOptions) 
         }
       }
       faSfmApplyFieldFiltering(temp, resolveFieldMode);
-      if (faSfmNormText(temp).length > 0 || temp.querySelector("img, svg, canvas")) {
+      if (faSfmNormText(temp).length > 0 || temp.querySelector(FA_SFM_MEDIA_SEL)) {
         extraBody = document.createElement("div");
         while (temp.firstChild) {
           extraBody.appendChild(temp.firstChild);
@@ -738,16 +918,18 @@ function faSfmShowRedactedHint(answerHtml, bannerLabel, ednConfig, hintOptions) 
       }
     }
 
-    if (showDivider || (extraBody && (faSfmNormText(extraBody).length > 0 || extraBody.querySelector("img, svg, canvas")))) {
+    if (showDivider || (extraBody && (faSfmNormText(extraBody).length > 0 || extraBody.querySelector(FA_SFM_MEDIA_SEL)))) {
       var clozeContainer = faSfmCreateHintContainer(bannerLabel, showDivider);
-      if (extraBody && (faSfmNormText(extraBody).length > 0 || extraBody.querySelector("img, svg, canvas"))) {
+      if (extraBody && (faSfmNormText(extraBody).length > 0 || extraBody.querySelector(FA_SFM_MEDIA_SEL))) {
         clozeContainer.appendChild(extraBody);
       }
       qa.appendChild(clozeContainer);
       if (ednEnabled) {
         faSfmApplyEdnTagColoring(qa, clozeContainer, hintCfg);
       }
+      typesetTargets.push(clozeContainer);
     }
+    faSfmTypesetMath(typesetTargets);
     qa.dataset.faHintShown = "1";
     return;
   }
@@ -768,13 +950,14 @@ function faSfmShowRedactedHint(answerHtml, bannerLabel, ednConfig, hintOptions) 
     }
     faSfmRedactSubtree(ansBody, redactOpts);
 
-    if (showDivider || faSfmNormText(ansBody).length > 0 || ansBody.querySelector("img, svg, canvas")) {
+    if (showDivider || faSfmNormText(ansBody).length > 0 || ansBody.querySelector(FA_SFM_MEDIA_SEL)) {
       var hrContainer = faSfmCreateHintContainer(bannerLabel, showDivider);
       hrContainer.appendChild(ansBody);
       qa.appendChild(hrContainer);
       if (ednEnabled) {
         faSfmApplyEdnTagColoring(qa, hrContainer, hintCfg);
       }
+      faSfmTypesetMath([hrContainer]);
     }
     qa.dataset.faHintShown = "1";
     return;
@@ -874,13 +1057,14 @@ function faSfmShowRedactedHint(answerHtml, bannerLabel, ednConfig, hintOptions) 
   }
 
   faSfmRedactSubtree(bodyDiv, redactOpts);
-  if (showDivider || faSfmNormText(bodyDiv).length > 0 || bodyDiv.querySelector("img, svg, canvas")) {
+  if (showDivider || faSfmNormText(bodyDiv).length > 0 || bodyDiv.querySelector(FA_SFM_MEDIA_SEL)) {
     var genericContainer = faSfmCreateHintContainer(bannerLabel, showDivider);
     genericContainer.appendChild(bodyDiv);
     qa.appendChild(genericContainer);
     if (ednEnabled) {
       faSfmApplyEdnTagColoring(qa, genericContainer, hintCfg);
     }
+    faSfmTypesetMath([genericContainer]);
   }
   qa.dataset.faHintShown = "1";
 }

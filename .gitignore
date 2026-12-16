@@ -1,6 +1,7 @@
 __pycache__/
 *.pyc
 meta.json
+user_files/
 *.log
 *.db
 .vscode/

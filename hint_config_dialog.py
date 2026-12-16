@@ -7,6 +7,7 @@ from aqt.qt import (
     QButtonGroup,
     QCheckBox,
     QDialog,
+    QEvent,
     QFrame,
     QGridLayout,
     QHBoxLayout,
@@ -27,11 +28,18 @@ from .config import (
     update_hint_notetype_rule,
 )
 from .i18n import tr
-from .settings_dialog import get_theme_colors, is_dark_theme
+from .settings_dialog import (
+    bind_ctrl_enter_save,
+    commit_spinboxes,
+    get_theme_colors,
+    is_ctrl_enter_event,
+    is_dark_theme,
+)
 from .speed_focus import (
     _notify_menu_sync,
     _resolve_effective_field_mode,
     clear_reviewer_visual,
+    get_card_template_name,
     get_sfm_config_for_card,
     is_hint_active,
     rearm_reveal_after_hint_if_active,
@@ -41,22 +49,41 @@ from .speed_focus import (
 
 
 class HintConfigDialog(QDialog):
-    """Modal dialog to configure Hint Mode per note type and timing rules."""
+    """Modal dialog to configure Hint Mode per card template ('style de carte') and timing rules."""
 
-    def __init__(self, parent, reviewer, notetype_name: str, field_names: list[str], front_fields: list[str], card=None):
+    def __init__(
+        self,
+        parent,
+        reviewer,
+        notetype_name: str,
+        field_names: list[str],
+        front_fields: list[str],
+        card=None,
+        template_name: str = "",
+    ):
         super().__init__(parent)
         self.setObjectName("HintConfigDialog")
         self.reviewer = reviewer
         self.notetype_name = notetype_name
+        self.template_name = str(template_name or (get_card_template_name(card) if card is not None else "") or "")
         self.field_names = list(field_names or [])
         self.front_fields = list(front_fields or [])
         self.card = card
 
-        self.setWindowTitle(tr("sfm_hint_dlg_title", name=notetype_name or "Anki"))
+        display_name = (
+            f"{notetype_name} — {self.template_name}"
+            if (notetype_name and self.template_name)
+            else (notetype_name or "Anki")
+        )
+        self.setWindowTitle(tr("sfm_hint_dlg_title", name=display_name))
         self.setMinimumWidth(520)
         self.setModal(True)
 
-        rule = get_hint_notetype_rule(notetype_name)
+        rule = get_hint_notetype_rule(
+            notetype_name,
+            template_name=self.template_name,
+            front_fields=self.front_fields,
+        )
         params = get_sfm_config_for_card(card)
         self.separate_red = bool(get_config().get("sfm_separate_red_thresholds", True))
         self.use_red = params.get("card_mode") == "red"
@@ -77,7 +104,12 @@ class HintConfigDialog(QDialog):
         title.setObjectName("mainTitle")
         h_lay.addWidget(title)
 
-        sub = QLabel(tr("sfm_ctx_notetype_header", name=notetype_name))
+        sub_text = (
+            tr("sfm_ctx_cardtemplate_header", notetype=notetype_name, template=self.template_name)
+            if self.template_name
+            else tr("sfm_ctx_notetype_header", name=notetype_name)
+        )
+        sub = QLabel(sub_text)
         sub.setObjectName("mainSub")
         h_lay.addWidget(sub)
         root.addWidget(header)
@@ -102,8 +134,9 @@ class HintConfigDialog(QDialog):
         fc_lay.addWidget(f_title)
 
         grid_host = QWidget()
+        grid_host.setObjectName("fieldsGridHost")
         grid = QGridLayout(grid_host)
-        grid.setContentsMargins(0, 4, 0, 4)
+        grid.setContentsMargins(0, 4, 16 if len(self.field_names) > 6 else 0, 4)
         grid.setHorizontalSpacing(14)
         grid.setVerticalSpacing(6)
         grid.setColumnStretch(0, 1)
@@ -135,11 +168,13 @@ class HintConfigDialog(QDialog):
                 grid.addWidget(rb, row_idx, col_idx, Qt.AlignmentFlag.AlignCenter)
             self.field_groups[fname] = grp
 
-        if len(self.field_names) > 8:
+        if len(self.field_names) > 6:
             scroll = QScrollArea()
+            scroll.setObjectName("fieldsScroll")
             scroll.setWidgetResizable(True)
             scroll.setWidget(grid_host)
-            scroll.setMaximumHeight(240)
+            scroll.setMinimumHeight(220)
+            scroll.setMaximumHeight(300)
             scroll.setFrameShape(QFrame.Shape.NoFrame)
             fc_lay.addWidget(scroll)
         else:
@@ -163,7 +198,7 @@ class HintConfigDialog(QDialog):
         self.chk_first_letter.setChecked(bool(rule.get("show_first_letter", False)))
         oc_lay.addWidget(self.chk_first_letter)
 
-        self.chk_show_divider = QCheckBox(tr("sfm_ctx_show_divider"))
+        self.chk_show_divider = QCheckBox(tr("sfm_ctx_show_divider").replace("&", "&&"))
         self.chk_show_divider.setChecked(bool(rule.get("show_divider", True)))
         oc_lay.addWidget(self.chk_show_divider)
 
@@ -185,23 +220,53 @@ class HintConfigDialog(QDialog):
         t_title.setObjectName("cardTitle")
         tc_lay.addWidget(t_title)
 
+        enable_lbl = tr("sfm_hint_dlg_enable_ct") if self.template_name else tr("sfm_hint_dlg_enable_nt")
+        self.chk_hint_enabled = QCheckBox(enable_lbl)
+        self.chk_hint_enabled.setChecked(bool(params.get("hint_enabled", True)))
+        self.chk_hint_enabled.setToolTip(tr("sfm_tip_hint_enabled"))
+        self.chk_hint_enabled.toggled.connect(self._on_toggle_hint_enabled)
+        tc_lay.addWidget(self.chk_hint_enabled)
+
         t_grid = QGridLayout()
         t_grid.setHorizontalSpacing(12)
         t_grid.setVerticalSpacing(6)
         t_grid.setColumnStretch(0, 1)
 
         self.spin_alert_q = self._make_sec_spin(params["alert_question_sec"], tr("sfm_tip_alert_question"))
-        self.spin_hint = self._make_sec_spin(params.get("hint_sec", 10), tr("sfm_tip_hint_delay"))
+        self.spin_hint = self._make_sec_spin(params.get("hint_sec", 10), tr("sfm_tip_hint_delay"), allow_zero_sec=True)
+        self.spin_hint.setSpecialValueText(tr("sfm_hint_immediate"))
         self.spin_auto_rev = self._make_sec_spin(params["auto_reveal_sec"], tr("sfm_tip_auto_reveal"))
+        self.spin_hint.setEnabled(self.chk_hint_enabled.isChecked())
 
-        t_grid.addWidget(QLabel(tr("sfm_lbl_alert_question")), 0, 0)
-        t_grid.addWidget(self.spin_alert_q, 0, 1)
-        t_grid.addWidget(QLabel(tr("sfm_lbl_hint_delay")), 1, 0)
-        t_grid.addWidget(self.spin_hint, 1, 1)
-        t_grid.addWidget(QLabel(tr("sfm_lbl_auto_reveal")), 2, 0)
-        t_grid.addWidget(self.spin_auto_rev, 2, 1)
+        self._timing_reset = False
+        self.chk_hint_enabled.toggled.connect(lambda _c: setattr(self, "_timing_reset", False))
+        self.spin_alert_q.valueChanged.connect(lambda _v: setattr(self, "_timing_reset", False))
+        self.spin_hint.valueChanged.connect(lambda _v: setattr(self, "_timing_reset", False))
+        self.spin_auto_rev.valueChanged.connect(lambda _v: setattr(self, "_timing_reset", False))
+
+        for row_idx, (lbl_key, spin_w) in enumerate((
+            ("sfm_lbl_alert_question", self.spin_alert_q),
+            ("sfm_lbl_hint_delay", self.spin_hint),
+            ("sfm_lbl_auto_reveal", self.spin_auto_rev),
+        )):
+            row_lbl = QLabel(tr(lbl_key))
+            if spin_w.toolTip():
+                row_lbl.setToolTip(spin_w.toolTip())
+            t_grid.addWidget(row_lbl, row_idx, 0)
+            t_grid.addWidget(spin_w, row_idx, 1)
 
         tc_lay.addLayout(t_grid)
+
+        self.lbl_timing_warn = QLabel(tr("sfm_timing_warn_hint_ge_reveal"))
+        self.lbl_timing_warn.setObjectName("timingWarningLabel")
+        self.lbl_timing_warn.setWordWrap(True)
+        tc_lay.addWidget(self.lbl_timing_warn)
+
+        self.chk_hint_enabled.toggled.connect(self._update_timing_warning)
+        self.spin_hint.valueChanged.connect(self._update_timing_warning)
+        self.spin_auto_rev.valueChanged.connect(self._update_timing_warning)
+        self._update_timing_warning()
+
         body.addWidget(timing_card)
 
         root.addWidget(body_wrap, 1)
@@ -232,6 +297,9 @@ class HintConfigDialog(QDialog):
         f_lay.addWidget(btn_save)
 
         root.addWidget(footer)
+        self._last_dark = None
+        self._updating_theme = False
+        bind_ctrl_enter_save(self, self._save, btn_save)
         self._apply_tooltip_duration(30000)
         self._apply_theme()
 
@@ -242,15 +310,35 @@ class HintConfigDialog(QDialog):
                 w.setToolTipDuration(duration_ms)
 
     @staticmethod
-    def _make_sec_spin(val: int, tip: str) -> QSpinBox:
+    def _make_sec_spin(val: int, tip: str, allow_zero_sec: bool = False) -> QSpinBox:
         spin = QSpinBox()
         spin.setRange(0, 300)
         spin.setValue(int(val))
-        spin.setSpecialValueText(tr("sfm_action_none"))
+        if not allow_zero_sec:
+            spin.setSpecialValueText(tr("sfm_action_none"))
         spin.setSuffix(f" {tr('unit_seconds')}")
         spin.setToolTip(tip)
         spin.setFixedWidth(130)
         return spin
+
+    def _on_toggle_hint_enabled(self, checked: bool):
+        self.spin_hint.setEnabled(checked)
+
+    def _update_timing_warning(self, *_args):
+        if not hasattr(self, "lbl_timing_warn"):
+            return
+        show = (
+            self.chk_hint_enabled.isChecked()
+            and self.spin_auto_rev.value() > 0
+            and self.spin_hint.value() >= self.spin_auto_rev.value()
+        )
+        self.lbl_timing_warn.setVisible(show)
+
+    def changeEvent(self, event):
+        if event.type() == QEvent.Type.PaletteChange and not getattr(self, "_updating_theme", False):
+            if is_dark_theme() != getattr(self, "_last_dark", None):
+                self._apply_theme()
+        super().changeEvent(event)
 
     def _reset_fields(self):
         empty_rule = {"fields": {}}
@@ -262,35 +350,70 @@ class HintConfigDialog(QDialog):
                     break
         self.chk_first_letter.setChecked(False)
         self.chk_show_divider.setChecked(True)
+        cfg = get_config()
+        self.chk_hint_enabled.setChecked(bool(cfg.get("sfm_hint_enabled", True)))
+        if self.use_red:
+            self.spin_alert_q.setValue(int(cfg.get("sfm_red_alert_question_sec", cfg.get("sfm_alert_question_sec", 0))))
+            self.spin_hint.setValue(int(cfg.get("sfm_red_hint_sec", cfg.get("sfm_hint_sec", 10))))
+            self.spin_auto_rev.setValue(int(cfg.get("sfm_red_auto_reveal_sec", cfg.get("sfm_auto_reveal_sec", 25))))
+        else:
+            self.spin_alert_q.setValue(int(cfg.get("sfm_alert_question_sec", 0)))
+            self.spin_hint.setValue(int(cfg.get("sfm_hint_sec", 10)))
+            self.spin_auto_rev.setValue(int(cfg.get("sfm_auto_reveal_sec", 25)))
+        self._timing_reset = True
+
+    def keyPressEvent(self, event):
+        if is_ctrl_enter_event(event):
+            event.accept()
+            self._save()
+            return
+        super().keyPressEvent(event)
 
     def _save(self):
+        commit_spinboxes(self)
         field_updates = {}
         for fname, grp in self.field_groups.items():
             checked = grp.checkedButton()
             if checked is not None:
                 field_updates[fname] = str(checked.property("modeKey"))
 
-        update_hint_notetype_rule(
-            self.notetype_name,
-            field_updates=field_updates,
-            show_first_letter=self.chk_first_letter.isChecked(),
-            show_divider=self.chk_show_divider.isChecked(),
-        )
-
-        cfg = get_config()
-        if self.use_red:
-            cfg["sfm_red_alert_question_sec"] = self.spin_alert_q.value()
-            cfg["sfm_red_hint_sec"] = self.spin_hint.value()
-            cfg["sfm_red_auto_reveal_sec"] = self.spin_auto_rev.value()
+        tmpl_kwargs = {"template_name": self.template_name} if self.template_name else {}
+        if self._timing_reset:
+            update_hint_notetype_rule(
+                self.notetype_name,
+                field_updates=field_updates,
+                show_first_letter=self.chk_first_letter.isChecked(),
+                show_divider=self.chk_show_divider.isChecked(),
+                reset_timing=True,
+                **tmpl_kwargs,
+            )
         else:
-            cfg["sfm_alert_question_sec"] = self.spin_alert_q.value()
-            cfg["sfm_hint_sec"] = self.spin_hint.value()
-            cfg["sfm_auto_reveal_sec"] = self.spin_auto_rev.value()
-        save_config(cfg)
+            if self.use_red:
+                timing_updates = {
+                    "red_alert_question_sec": self.spin_alert_q.value(),
+                    "red_hint_sec": self.spin_hint.value(),
+                    "red_auto_reveal_sec": self.spin_auto_rev.value(),
+                }
+            else:
+                timing_updates = {
+                    "alert_question_sec": self.spin_alert_q.value(),
+                    "hint_sec": self.spin_hint.value(),
+                    "auto_reveal_sec": self.spin_auto_rev.value(),
+                }
+            update_hint_notetype_rule(
+                self.notetype_name,
+                field_updates=field_updates,
+                show_first_letter=self.chk_first_letter.isChecked(),
+                show_divider=self.chk_show_divider.isChecked(),
+                hint_enabled=self.chk_hint_enabled.isChecked(),
+                timing_updates=timing_updates,
+                **tmpl_kwargs,
+            )
+
         _notify_menu_sync()
 
         if self.reviewer is not None:
-            if self.spin_hint.value() <= 0 and is_hint_active(self.reviewer):
+            if not self.chk_hint_enabled.isChecked() and is_hint_active(self.reviewer):
                 clear_reviewer_visual(self.reviewer)
                 set_question_timeouts(self.reviewer)
             elif refresh_redacted_hint(self.reviewer):
@@ -301,8 +424,15 @@ class HintConfigDialog(QDialog):
         self.accept()
 
     def _apply_theme(self):
-        c = get_theme_colors(is_dark_theme())
-        self.setStyleSheet(f"""
+        if getattr(self, "_updating_theme", False):
+            return
+        self._updating_theme = True
+        try:
+            dark = is_dark_theme()
+            self._last_dark = dark
+            c = get_theme_colors(dark)
+            warn_color = "#fbbf24" if dark else "#d97706"
+            self.setStyleSheet(f"""
         QDialog#HintConfigDialog {{
             background-color: {c['bg']};
         }}
@@ -323,13 +453,17 @@ class HintConfigDialog(QDialog):
             font-size: 12px;
         }}
         QDialog#HintConfigDialog QLabel#cardTitle {{
-            color: {c['accent']};
+            color: {c['text']};
             font-size: 13px;
         }}
         QDialog#HintConfigDialog QLabel#colHeader {{
             color: {c['text_muted']};
             font-size: 11px;
             font-weight: 600;
+        }}
+        QDialog#HintConfigDialog QLabel#timingWarningLabel {{
+            color: {warn_color};
+            font-size: 11px;
         }}
         QWidget#contentWrap {{
             background-color: {c['bg']};
@@ -338,6 +472,12 @@ class HintConfigDialog(QDialog):
             background-color: {c['surface']};
             border: 1px solid {c['border']};
             border-radius: 8px;
+        }}
+        QScrollArea#fieldsScroll,
+        QScrollArea#fieldsScroll > QWidget > QWidget,
+        QWidget#fieldsGridHost {{
+            background-color: {c['surface']};
+            border: none;
         }}
         QToolTip, CustomLabel, QLabel[customTooltip="true"] {{
             background-color: {c['tooltip_bg']};
@@ -394,3 +534,5 @@ class HintConfigDialog(QDialog):
             font-size: 12px;
         }}
         """)
+        finally:
+            self._updating_theme = False

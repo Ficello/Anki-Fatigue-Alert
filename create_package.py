@@ -7,6 +7,7 @@ DEST_PATH = os.path.join(SOURCE_DIR, "Anki_EDN_Fatigue_Alert.ankiaddon")
 EXCLUDES = [
     "__pycache__",
     "meta.json",
+    "user_files",
     "fatigue_alert.log",
     "fatigue_feedback.db",
     "tests",

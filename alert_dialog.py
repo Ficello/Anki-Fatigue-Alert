@@ -7,23 +7,11 @@ Alert dialog for Fatigue Alert addon.
 """
 from aqt.qt import (
     QDialog, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
-    QFrame, Qt, QFont, QPropertyAnimation, QEasingCurve,
+    QFrame, QWidget, Qt, QFont, QPropertyAnimation, QEasingCurve,
     QGraphicsOpacityEffect, QTimer, pyqtSignal
 )
 from .i18n import tr
-
-
-def is_dark_theme() -> bool:
-    """Detect if Anki is currently in dark mode (Night Mode)."""
-    try:
-        from aqt import theme_manager
-        return theme_manager.night_mode
-    except Exception:
-        try:
-            from aqt.theme import theme_manager
-            return theme_manager.night_mode
-        except Exception:
-            return False
+from .settings_dialog import get_theme_colors, is_dark_theme
 
 
 class FatigueAlertDialog(QDialog):
@@ -37,6 +25,7 @@ class FatigueAlertDialog(QDialog):
 
     def __init__(self, parent, stats: dict):
         super().__init__(parent)
+        self.setObjectName("FatigueAlertDialog")
         self.stats = stats
         self._feedback_signal = None
         self._dark = is_dark_theme()
@@ -71,7 +60,7 @@ class FatigueAlertDialog(QDialog):
         # ── Separator ───────────────────────────────────────────────
         root.addWidget(self._make_sep())
 
-        # ── Stats Card ──────────────────────────────────────────────
+        # ── Stats Card (flat surface with thin vertical dividers) ───
         stats_frame = QFrame()
         stats_frame.setObjectName("statCardContainer")
         sf_layout = QVBoxLayout(stats_frame)
@@ -82,39 +71,39 @@ class FatigueAlertDialog(QDialog):
         stats_title.setObjectName("statSectionHeader")
         sf_layout.addWidget(stats_title)
 
+        c = get_theme_colors(self._dark)
+        alert_color = "#f87171" if self._dark else "#dc2626"
+        neutral_color = c["text"]
+        baseline_color = c["text_muted"]
+
+        time_triggered = bool(self.stats.get("time_fatigue", False))
+        error_triggered = bool(self.stats.get("error_fatigue", False))
+        card_mode = self.stats.get("card_mode")
+
+        time_val_color = alert_color if time_triggered else neutral_color
+        err_val_color = alert_color if error_triggered else neutral_color
+
+        err_display = "—" if card_mode == "red" else f"{self.stats.get('window_error_rate', 0):.0f}%"
+
         grid = QHBoxLayout()
-        grid.setSpacing(8)
-
-        time_triggered = self.stats.get("time_fatigue", False)
-        error_triggered = self.stats.get("error_fatigue", False)
-
-        if time_triggered:
-            time_val_color = "#f87171" if self._dark else "#dc2626"
-        else:
-            time_val_color = "#4ade80" if self._dark else "#16a34a"
-
-        base_val_color = "#60a5fa" if self._dark else "#2563eb"
-
-        if error_triggered:
-            err_val_color = "#f87171" if self._dark else "#dc2626"
-        else:
-            err_val_color = "#4ade80" if self._dark else "#16a34a"
-
-        grid.addWidget(self._stat_card(
+        grid.setSpacing(6)
+        grid.addWidget(self._stat_metric(
             tr("alert_stat_recent_time"),
             f"{self.stats.get('window_mean_time', 0):.1f}s",
-            time_val_color
-        ))
-        grid.addWidget(self._stat_card(
+            time_val_color,
+        ), 1)
+        grid.addWidget(self._make_vsep())
+        grid.addWidget(self._stat_metric(
             tr("alert_stat_baseline_time"),
             f"{self.stats.get('baseline_mean_time', 0):.1f}s",
-            base_val_color
-        ))
-        grid.addWidget(self._stat_card(
+            baseline_color,
+        ), 1)
+        grid.addWidget(self._make_vsep())
+        grid.addWidget(self._stat_metric(
             tr("alert_stat_error_rate"),
-            f"{self.stats.get('window_error_rate', 0):.0f}%",
-            err_val_color
-        ))
+            err_display,
+            err_val_color,
+        ), 1)
         sf_layout.addLayout(grid)
 
         # Baseline source & adaptations
@@ -137,7 +126,6 @@ class FatigueAlertDialog(QDialog):
         if abs(adj_t) > 0.01 or abs(adj_e) > 0.01:
             adj_str = " — " + tr("thresholds_adapted", t=f"{adj_t:+.2f}", e=f"{adj_e:+.2f}")
 
-        card_mode = self.stats.get("card_mode")
         mode_str = ""
         if card_mode == "red":
             mode_str = " · " + tr("alert_mode_red")
@@ -171,207 +159,137 @@ class FatigueAlertDialog(QDialog):
 
         btn_break = QPushButton(tr("btn_take_break"))
         btn_break.setObjectName("btnBreak")
-        btn_break.setDefault(True)
+        btn_break.setAutoDefault(False)
+        btn_break.setDefault(False)
         btn_break.setToolTip(tr("btn_take_break_tip"))
         btn_break.clicked.connect(lambda: self._submit("true_positive"))
         btn_row.addWidget(btn_break)
 
         btn_weak = QPushButton(tr("btn_continue"))
         btn_weak.setObjectName("btnWeak")
+        btn_weak.setAutoDefault(False)
+        btn_weak.setDefault(False)
         btn_weak.setToolTip(tr("btn_continue_tip"))
         btn_weak.clicked.connect(lambda: self._submit("weak_positive"))
         btn_row.addWidget(btn_weak)
 
         btn_false = QPushButton(tr("btn_false_alert"))
         btn_false.setObjectName("btnFalse")
+        btn_false.setAutoDefault(False)
+        btn_false.setDefault(False)
         btn_false.setToolTip(tr("btn_false_alert_tip"))
         btn_false.clicked.connect(lambda: self._submit("false_positive"))
         btn_row.addWidget(btn_false)
 
         root.addLayout(btn_row)
+        self._apply_tooltip_duration(30000)
+
+    def _apply_tooltip_duration(self, duration_ms: int = 30000):
+        """Keep button tooltips visible longer (30s) so users have time to read them."""
+        for w in self.findChildren(QWidget):
+            if w.toolTip():
+                w.setToolTipDuration(duration_ms)
 
     # ------------------------------------------------------------------
     # Stylesheet
     # ------------------------------------------------------------------
     def _apply_stylesheet(self):
+        c = get_theme_colors(self._dark)
         if self._dark:
-            # Modern Dark Theme
-            self.setStyleSheet("""
-                QDialog {
-                    background-color: #1e1e2e;
-                    border: 1px solid #313244;
-                    border-radius: 10px;
-                }
-                QLabel#alertMainTitle {
-                    color: #f38ba8;
-                    font-weight: bold;
-                    background: transparent;
-                }
-                QLabel#statSectionHeader {
-                    color: #9399b2;
-                    font-size: 10px;
-                    font-weight: bold;
-                    letter-spacing: 0.8px;
-                    background: transparent;
-                }
-                QLabel#statMetaLabel {
-                    color: #7f849c;
-                    font-size: 10px;
-                    background: transparent;
-                }
-                QLabel#cardsCountLabel {
-                    color: #a6adc8;
-                    font-size: 11px;
-                    background: transparent;
-                }
-                QLabel#questionLabel {
-                    color: #cdd6f4;
-                    font-size: 12px;
-                    font-weight: bold;
-                    background: transparent;
-                }
-                QFrame#statCardContainer {
-                    background: #181825;
-                    border-radius: 8px;
-                    border: 1px solid #313244;
-                }
-                QFrame#innerStatBlock {
-                    background: #1e1e2e;
-                    border-radius: 6px;
-                    border: 1px solid #313244;
-                }
-                QPushButton {
-                    border-radius: 6px;
-                    padding: 8px 8px;
-                    font-size: 11px;
-                    font-weight: bold;
-                    border: 1px solid #45475a;
-                    background: #313244;
-                    color: #cdd6f4;
-                }
-                QPushButton:hover {
-                    background: #45475a;
-                    border-color: #585b70;
-                }
-                QPushButton:pressed {
-                    background: #585b70;
-                }
-                QPushButton#btnBreak {
-                    background: #e06c75;
-                    color: #ffffff;
-                    border-color: #be5046;
-                }
-                QPushButton#btnBreak:hover {
-                    background: #ee7881;
-                    border-color: #e06c75;
-                }
-                QPushButton#btnWeak {
-                    background: #313244;
-                    color: #cdd6f4;
-                    border-color: #45475a;
-                }
-                QPushButton#btnWeak:hover {
-                    background: #3e4058;
-                }
-                QPushButton#btnFalse {
-                    background: rgba(255, 255, 255, 0.04);
-                    color: #9399b2;
-                    border-color: rgba(255, 255, 255, 0.08);
-                }
-                QPushButton#btnFalse:hover {
-                    background: rgba(255, 255, 255, 0.08);
-                    color: #cdd6f4;
-                }
-            """)
+            title_color = "#f38ba8"
+            break_bg = "#e06c75"
+            break_hover = "#ee7881"
+            break_border = "#be5046"
         else:
-            # Modern Light Theme
-            self.setStyleSheet("""
-                QDialog {
-                    background-color: #f8fafc;
-                    border: 1px solid #cbd5e1;
-                    border-radius: 10px;
-                }
-                QLabel#alertMainTitle {
-                    color: #e11d48;
-                    font-weight: bold;
-                    background: transparent;
-                }
-                QLabel#statSectionHeader {
-                    color: #64748b;
-                    font-size: 10px;
-                    font-weight: bold;
-                    letter-spacing: 0.8px;
-                    background: transparent;
-                }
-                QLabel#statMetaLabel {
-                    color: #64748b;
-                    font-size: 10px;
-                    background: transparent;
-                }
-                QLabel#cardsCountLabel {
-                    color: #475569;
-                    font-size: 11px;
-                    background: transparent;
-                }
-                QLabel#questionLabel {
-                    color: #1e293b;
-                    font-size: 12px;
-                    font-weight: bold;
-                    background: transparent;
-                }
-                QFrame#statCardContainer {
-                    background: #ffffff;
-                    border-radius: 8px;
-                    border: 1px solid #e2e8f0;
-                }
-                QFrame#innerStatBlock {
-                    background: #f1f5f9;
-                    border-radius: 6px;
-                    border: 1px solid #e2e8f0;
-                }
-                QPushButton {
-                    border-radius: 6px;
-                    padding: 8px 8px;
-                    font-size: 11px;
-                    font-weight: bold;
-                    border: 1px solid #cbd5e1;
-                    background: #ffffff;
-                    color: #1e293b;
-                }
-                QPushButton:hover {
-                    background: #f1f5f9;
-                    border-color: #94a3b8;
-                }
-                QPushButton:pressed {
-                    background: #e2e8f0;
-                }
-                QPushButton#btnBreak {
-                    background: #e11d48;
-                    color: #ffffff;
-                    border-color: #be123c;
-                }
-                QPushButton#btnBreak:hover {
-                    background: #be123c;
-                    border-color: #9f1239;
-                }
-                QPushButton#btnWeak {
-                    background: #f1f5f9;
-                    color: #334155;
-                    border-color: #cbd5e1;
-                }
-                QPushButton#btnWeak:hover {
-                    background: #e2e8f0;
-                }
-                QPushButton#btnFalse {
-                    background: #ffffff;
-                    color: #64748b;
-                    border-color: #e2e8f0;
-                }
-                QPushButton#btnFalse:hover {
-                    background: #f8fafc;
-                    color: #334155;
-                }
-            """)
+            title_color = "#e11d48"
+            break_bg = "#e11d48"
+            break_hover = "#be123c"
+            break_border = "#9f1239"
+
+        self.setStyleSheet(f"""
+            QDialog#FatigueAlertDialog {{
+                background-color: {c['bg']};
+            }}
+            QDialog#FatigueAlertDialog QLabel#alertMainTitle {{
+                color: {title_color};
+                font-weight: bold;
+                background: transparent;
+            }}
+            QDialog#FatigueAlertDialog QLabel#statSectionHeader {{
+                color: {c['text_muted']};
+                font-size: 10px;
+                font-weight: bold;
+                letter-spacing: 0.8px;
+                background: transparent;
+            }}
+            QDialog#FatigueAlertDialog QLabel#statMetaLabel {{
+                color: {c['text_subtle']};
+                font-size: 10px;
+                background: transparent;
+            }}
+            QDialog#FatigueAlertDialog QLabel#cardsCountLabel {{
+                color: {c['text_muted']};
+                font-size: 11px;
+                background: transparent;
+            }}
+            QDialog#FatigueAlertDialog QLabel#questionLabel {{
+                color: {c['text']};
+                font-size: 12px;
+                font-weight: bold;
+                background: transparent;
+            }}
+            QFrame#statCardContainer {{
+                background: {c['surface']};
+                border-radius: 8px;
+                border: 1px solid {c['border']};
+            }}
+            QToolTip, CustomLabel, QLabel[customTooltip="true"] {{
+                background-color: {c['tooltip_bg']};
+                color: {c['tooltip_text']};
+                border: 1px solid {c['tooltip_border']};
+                border-radius: 6px;
+                padding: 8px 12px;
+                font-size: 12px;
+            }}
+            QDialog#FatigueAlertDialog QPushButton {{
+                border-radius: 6px;
+                padding: 8px 8px;
+                font-size: 11px;
+                font-weight: bold;
+                border: 1px solid {c['border_input']};
+                background: {c['surface_alt']};
+                color: {c['text']};
+            }}
+            QDialog#FatigueAlertDialog QPushButton:hover {{
+                background: {c['border']};
+            }}
+            QDialog#FatigueAlertDialog QPushButton#btnBreak {{
+                background: {break_bg};
+                color: #ffffff;
+                border-color: {break_border};
+            }}
+            QDialog#FatigueAlertDialog QPushButton#btnBreak:hover {{
+                background: {break_hover};
+                border-color: {break_bg};
+            }}
+            QDialog#FatigueAlertDialog QPushButton#btnWeak {{
+                background: {c['surface_alt']};
+                color: {c['text']};
+                border-color: {c['border_input']};
+            }}
+            QDialog#FatigueAlertDialog QPushButton#btnWeak:hover {{
+                background: {c['border']};
+            }}
+            QDialog#FatigueAlertDialog QPushButton#btnFalse {{
+                background: {c['btn_cancel_bg']};
+                color: {c['btn_cancel_text']};
+                border-color: {c['btn_cancel_border']};
+            }}
+            QDialog#FatigueAlertDialog QPushButton#btnFalse:hover {{
+                background: {c['btn_cancel_hover']};
+                color: {c['text']};
+            }}
+        """)
 
     # ------------------------------------------------------------------
     # Helpers
@@ -379,15 +297,21 @@ class FatigueAlertDialog(QDialog):
     def _make_sep(self) -> QFrame:
         sep = QFrame()
         sep.setFrameShape(QFrame.Shape.HLine)
-        sep_color = "#313244" if self._dark else "#e2e8f0"
+        sep_color = get_theme_colors(self._dark)["border"]
         sep.setStyleSheet(f"background: {sep_color}; max-height: 1px; border: none;")
         return sep
 
-    def _stat_card(self, label: str, value: str, color: str) -> QFrame:
-        frame = QFrame()
-        frame.setObjectName("innerStatBlock")
-        layout = QVBoxLayout(frame)
-        layout.setContentsMargins(8, 8, 8, 8)
+    def _make_vsep(self) -> QFrame:
+        sep = QFrame()
+        sep.setFrameShape(QFrame.Shape.VLine)
+        sep_color = get_theme_colors(self._dark)["border"]
+        sep.setStyleSheet(f"background: {sep_color}; max-width: 1px; border: none;")
+        return sep
+
+    def _stat_metric(self, label: str, value: str, color: str) -> QWidget:
+        box = QWidget()
+        layout = QVBoxLayout(box)
+        layout.setContentsMargins(6, 6, 6, 6)
         layout.setSpacing(3)
 
         val = QLabel(value)
@@ -398,12 +322,12 @@ class FatigueAlertDialog(QDialog):
         lbl = QLabel(label)
         lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
         lbl.setWordWrap(True)
-        lbl_color = "#9399b2" if self._dark else "#64748b"
+        lbl_color = get_theme_colors(self._dark)["text_muted"]
         lbl.setStyleSheet(f"color: {lbl_color}; font-size: 9px; background: transparent;")
 
         layout.addWidget(val)
         layout.addWidget(lbl)
-        return frame
+        return box
 
     # ------------------------------------------------------------------
     # Animation

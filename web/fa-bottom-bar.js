@@ -9,6 +9,54 @@ var faSfmCurrentTimeout = null;
 var faSfmCurrentAction = null;
 var faSfmCurrentInterval = null;
 var faSfmTimeLeft = 0;
+var faSfmRevealStart = 0;
+var faSfmRevealMs = 0;
+
+function faSfmEnsureBottomStyles() {
+  if (document.getElementById("fa-sfm-bottom-style")) return;
+  var style = document.createElement("style");
+  style.id = "fa-sfm-bottom-style";
+  style.textContent = `
+    .fa-sfm-btn {
+      cursor: pointer;
+      padding: 3px 9px;
+      font-size: 11px;
+      font-weight: 500;
+      border-radius: 5px;
+      border: 1px solid rgba(100, 116, 139, 0.35);
+      background: rgba(248, 250, 252, 0.9);
+      color: #1e293b;
+      transition: background-color 120ms ease, opacity 120ms ease;
+    }
+    .fa-sfm-btn:hover {
+      background: rgba(226, 232, 240, 0.95);
+    }
+    .fa-sfm-btn.fa-sfm-stopped {
+      opacity: 0.65;
+    }
+    .nightMode .fa-sfm-btn,
+    .night_mode .fa-sfm-btn {
+      background: rgba(49, 50, 68, 0.85);
+      border-color: rgba(148, 163, 184, 0.25);
+      color: #cdd6f4;
+    }
+    .nightMode .fa-sfm-btn:hover,
+    .night_mode .fa-sfm-btn:hover {
+      background: rgba(69, 71, 90, 0.95);
+    }
+  `;
+  document.head.appendChild(style);
+}
+
+function faSfmSetBtnStopped(stopped) {
+  var btn = document.querySelector("#faSfmControls .fa-sfm-btn");
+  if (!btn) return;
+  if (stopped) {
+    btn.classList.add("fa-sfm-stopped");
+  } else {
+    btn.classList.remove("fa-sfm-stopped");
+  }
+}
 
 function faSfmReset() {
   if (faSfmCurrentInterval !== null) {
@@ -40,6 +88,7 @@ function faSfmUpdateTime() {
 
 function faSfmSetCurrentTimer(timeout, action, ms) {
   faSfmReset();
+  faSfmSetBtnStopped(false);
   faSfmCurrentAction = action;
   faSfmCurrentTimeout = timeout;
   faSfmTimeLeft = Math.round(ms / 1000);
@@ -49,7 +98,7 @@ function faSfmSetCurrentTimer(timeout, action, ms) {
   }, 1000);
 }
 
-function faSfmClearCurrentTimeout() {
+function faSfmClearCurrentTimeout(notifyPython) {
   if (faSfmCurrentTimeout !== null) {
     clearTimeout(faSfmCurrentTimeout);
     faSfmCurrentTimeout = null;
@@ -84,11 +133,36 @@ function faSfmClearCurrentTimeout() {
   if (timeNode) {
     timeNode.textContent = window.faSfmLabelStopped || "Arrêté";
   }
+  faSfmSetBtnStopped(true);
 
-  if (typeof pycmd !== "undefined") {
+  if (notifyPython === true && typeof pycmd !== "undefined") {
     pycmd("fa_sfm:timer_stopped");
   }
 }
+
+function faSfmCancelHintTimer() {
+  var wasCurrent = (faSfmHintTimeout !== null && faSfmCurrentTimeout === faSfmHintTimeout);
+  if (faSfmHintTimeout !== null) {
+    clearTimeout(faSfmHintTimeout);
+    faSfmHintTimeout = null;
+  }
+  if (wasCurrent) {
+    if (faSfmAutoRevealTimeout !== null && faSfmRevealMs > 0) {
+      var elapsed = Date.now() - faSfmRevealStart;
+      var remMs = Math.max(faSfmRevealMs - elapsed, 1000);
+      var revLabel = window.faSfmLabelReveal || "Réponse";
+      faSfmSetCurrentTimer(faSfmAutoRevealTimeout, revLabel, remMs);
+    } else {
+      faSfmReset();
+      var timeNode = document.getElementById("faSfmTime");
+      if (timeNode) {
+        timeNode.textContent = "";
+      }
+    }
+  }
+}
+
+window.faSfmCancelHintTimer = faSfmCancelHintTimer;
 
 function faSfmClearQuestionTimers() {
   if (faSfmAutoAlertQTimeout !== null) {
@@ -164,6 +238,8 @@ function faSfmSetQuestionTimers(hintMs, revealMs) {
   var hMs = hintMs && hintMs > 0 ? hintMs : 0;
   var rMs = revealMs && revealMs > 0 ? revealMs : 0;
   var revealStart = Date.now();
+  faSfmRevealStart = revealStart;
+  faSfmRevealMs = rMs;
 
   if (rMs > 0) {
     faSfmAutoRevealTimeout = setTimeout(function () {
@@ -255,10 +331,11 @@ function faSfmInitButton() {
     (window.faSfmHotkey ? " (" + window.faSfmHotkey.toUpperCase() + ")" : "");
   var btnText = window.faSfmLabelBtnText || "Plus de temps";
 
+  faSfmEnsureBottomStyles();
+
   var html = [
     '<td id="faSfmControls" align="center" valign="top" class="stat" style="display:none; padding: 0 4px;">',
-    '<button class="fa-sfm-btn" title="' + btnTitle + '" onclick="faSfmClearCurrentTimeout();" ',
-    'style="cursor: pointer; padding: 3px 8px; font-size: 11px; border-radius: 4px;">',
+    '<button class="fa-sfm-btn" title="' + btnTitle + '" onclick="faSfmClearCurrentTimeout(true);">',
     btnText,
     ' <span id="faSfmTime" class="stattxt" style="font-weight: bold; margin-left: 3px;"></span>',
     '</button>',
