@@ -84,9 +84,26 @@ class HintConfigDialog(QDialog):
             template_name=self.template_name,
             front_fields=self.front_fields,
         )
-        params = get_sfm_config_for_card(card)
-        self.separate_red = bool(get_config().get("sfm_separate_red_thresholds", True))
+        if not self.field_names and isinstance(rule.get("fields"), dict):
+            self.field_names = list(rule["fields"].keys())
+
+        cfg = get_config()
+        params = dict(get_sfm_config_for_card(card))
+        self.separate_red = bool(cfg.get("sfm_separate_red_thresholds", True))
         self.use_red = params.get("card_mode") == "red"
+        self._global_hint_enabled = bool(cfg.get("sfm_hint_enabled", True))
+        self._rule = rule
+
+        # When opened from central settings (card=None), merge the selected rule's overrides
+        if card is None:
+            for k in ("alert_question_sec", "hint_sec", "auto_reveal_sec"):
+                if rule.get(k) is not None:
+                    params[k] = int(rule[k])
+
+        if rule.get("hint_enabled") is not None:
+            card_hint_enabled = bool(rule["hint_enabled"])
+        else:
+            card_hint_enabled = bool(params.get("hint_enabled", True)) if self._global_hint_enabled else True
 
         root = QVBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
@@ -222,10 +239,16 @@ class HintConfigDialog(QDialog):
 
         enable_lbl = tr("sfm_hint_dlg_enable_ct") if self.template_name else tr("sfm_hint_dlg_enable_nt")
         self.chk_hint_enabled = QCheckBox(enable_lbl)
-        self.chk_hint_enabled.setChecked(bool(params.get("hint_enabled", True)))
+        self.chk_hint_enabled.setChecked(card_hint_enabled)
         self.chk_hint_enabled.setToolTip(tr("sfm_tip_hint_enabled"))
         self.chk_hint_enabled.toggled.connect(self._on_toggle_hint_enabled)
         tc_lay.addWidget(self.chk_hint_enabled)
+
+        self.lbl_global_hint_warn = QLabel(tr("sfm_hint_dlg_global_disabled_warn"))
+        self.lbl_global_hint_warn.setObjectName("timingWarningLabel")
+        self.lbl_global_hint_warn.setWordWrap(True)
+        self.lbl_global_hint_warn.setVisible(not self._global_hint_enabled)
+        tc_lay.addWidget(self.lbl_global_hint_warn)
 
         t_grid = QGridLayout()
         t_grid.setHorizontalSpacing(12)
@@ -239,10 +262,21 @@ class HintConfigDialog(QDialog):
         self.spin_hint.setEnabled(self.chk_hint_enabled.isChecked())
 
         self._timing_reset = False
+        self._modified_timings: set[str] = set()
+        self._initial_timing_values = {
+            "alert_question_sec": self.spin_alert_q.value(),
+            "hint_sec": self.spin_hint.value(),
+            "auto_reveal_sec": self.spin_auto_rev.value(),
+        }
+
+        def _mark_timing_dirty(key: str):
+            self._timing_reset = False
+            self._modified_timings.add(key)
+
         self.chk_hint_enabled.toggled.connect(lambda _c: setattr(self, "_timing_reset", False))
-        self.spin_alert_q.valueChanged.connect(lambda _v: setattr(self, "_timing_reset", False))
-        self.spin_hint.valueChanged.connect(lambda _v: setattr(self, "_timing_reset", False))
-        self.spin_auto_rev.valueChanged.connect(lambda _v: setattr(self, "_timing_reset", False))
+        self.spin_alert_q.valueChanged.connect(lambda _v: _mark_timing_dirty("alert_question_sec"))
+        self.spin_hint.valueChanged.connect(lambda _v: _mark_timing_dirty("hint_sec"))
+        self.spin_auto_rev.valueChanged.connect(lambda _v: _mark_timing_dirty("auto_reveal_sec"))
 
         for row_idx, (lbl_key, spin_w) in enumerate((
             ("sfm_lbl_alert_question", self.spin_alert_q),
@@ -388,25 +422,30 @@ class HintConfigDialog(QDialog):
                 **tmpl_kwargs,
             )
         else:
-            if self.use_red:
-                timing_updates = {
-                    "red_alert_question_sec": self.spin_alert_q.value(),
-                    "red_hint_sec": self.spin_hint.value(),
-                    "red_auto_reveal_sec": self.spin_auto_rev.value(),
-                }
-            else:
-                timing_updates = {
-                    "alert_question_sec": self.spin_alert_q.value(),
-                    "hint_sec": self.spin_hint.value(),
-                    "auto_reveal_sec": self.spin_auto_rev.value(),
-                }
+            prefix = "red_" if self.use_red else ""
+            spin_map = (
+                ("alert_question_sec", self.spin_alert_q),
+                ("hint_sec", self.spin_hint),
+                ("auto_reveal_sec", self.spin_auto_rev),
+            )
+            timing_updates = {}
+            for base_key, spin_w in spin_map:
+                rule_key = f"{prefix}{base_key}"
+                already_set = self._rule.get(rule_key) is not None
+                changed = (
+                    base_key in self._modified_timings
+                    or spin_w.value() != self._initial_timing_values.get(base_key)
+                )
+                if already_set or changed:
+                    timing_updates[rule_key] = spin_w.value()
+
             update_hint_notetype_rule(
                 self.notetype_name,
                 field_updates=field_updates,
                 show_first_letter=self.chk_first_letter.isChecked(),
                 show_divider=self.chk_show_divider.isChecked(),
                 hint_enabled=self.chk_hint_enabled.isChecked(),
-                timing_updates=timing_updates,
+                timing_updates=timing_updates or None,
                 **tmpl_kwargs,
             )
 

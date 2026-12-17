@@ -188,7 +188,9 @@ def get_sfm_config_for_card(card: Union["Card", None]) -> dict:
                     template_name=tmpl_name,
                     front_fields=front_fields,
                 )
-                if nt_rule.get("hint_enabled") is not None:
+                # Global sfm_hint_enabled acts as a master switch:
+                # when disabled globally, per-notetype rules cannot force hints back on.
+                if res["hint_enabled"] and nt_rule.get("hint_enabled") is not None:
                     res["hint_enabled"] = bool(nt_rule["hint_enabled"])
                 if use_red:
                     if nt_rule.get("red_alert_question_sec") is not None:
@@ -346,6 +348,92 @@ def get_card_template_name(card: Union["Card", None]) -> str:
     except Exception:
         pass
     return ""
+
+
+def list_available_card_templates(cfg: dict | None = None) -> List[dict]:
+    """Return available (notetype, template, field_names, front_fields) entries from Anki collection and saved rules."""
+    from .config import _canonical_notetype_name, _split_hint_rule_key
+
+    entries: List[dict] = []
+    seen_canonical: set[tuple[str, str]] = set()
+
+    # 1. Inspect live Anki collection note types & templates
+    try:
+        if mw and getattr(mw, "col", None) and getattr(mw.col, "models", None):
+            for nt in mw.col.models.all():
+                if not isinstance(nt, dict):
+                    continue
+                nt_name = str(nt.get("name", "") or "").strip()
+                if not nt_name:
+                    continue
+                field_names = [
+                    str(f["name"])
+                    for f in nt.get("flds", [])
+                    if isinstance(f, dict) and f.get("name")
+                ]
+                tmpls = nt.get("tmpls", []) or []
+                if tmpls:
+                    for tmpl in tmpls:
+                        if not isinstance(tmpl, dict):
+                            continue
+                        tmpl_name = str(tmpl.get("name", "") or "").strip()
+                        qfmt = str(tmpl.get("qfmt", "") or "")
+                        front_fields = extract_front_field_names(qfmt, field_names)
+                        key = (_canonical_notetype_name(nt_name), tmpl_name)
+                        if key in seen_canonical:
+                            continue
+                        seen_canonical.add(key)
+                        entries.append({
+                            "notetype": nt_name,
+                            "template": tmpl_name,
+                            "field_names": field_names,
+                            "front_fields": front_fields,
+                        })
+                else:
+                    key = (_canonical_notetype_name(nt_name), "")
+                    if key not in seen_canonical:
+                        seen_canonical.add(key)
+                        entries.append({
+                            "notetype": nt_name,
+                            "template": "",
+                            "field_names": field_names,
+                            "front_fields": [],
+                        })
+    except Exception as e:
+        log_error(f"SpeedFocus: list_available_card_templates collection error: {e}")
+
+    # 2. Append any saved rules whose template is not already represented
+    source_cfg = cfg if cfg is not None else get_config()
+    rules = source_cfg.get("sfm_hint_notetype_rules")
+    if isinstance(rules, dict):
+        # Prefer template-specific keys over legacy note-type-only keys when canonical notetype already has templates
+        canon_with_tmpls = {k[0] for k in seen_canonical if k[1]}
+        for rk in sorted(rules.keys()):
+            rv = rules.get(rk)
+            if not isinstance(rv, dict):
+                continue
+            nt_name, tmpl_name = _split_hint_rule_key(rk)
+            if not nt_name:
+                continue
+            canon_nt = _canonical_notetype_name(nt_name)
+            if not tmpl_name and canon_nt in canon_with_tmpls:
+                continue
+            key = (canon_nt, tmpl_name)
+            if key in seen_canonical:
+                continue
+            seen_canonical.add(key)
+            if tmpl_name:
+                canon_with_tmpls.add(canon_nt)
+            fields_dict = rv.get("fields") if isinstance(rv.get("fields"), dict) else {}
+            entries.append({
+                "notetype": nt_name,
+                "template": tmpl_name,
+                "field_names": list(fields_dict.keys()),
+                "front_fields": [],
+            })
+
+    entries.sort(key=lambda e: (e["notetype"].lower(), e["template"].lower()))
+    return entries
 
 
 def get_card_notetype_metadata(card: Union["Card", None]) -> Tuple[str, List[str], List[str]]:

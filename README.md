@@ -35,7 +35,8 @@ Optimisez l'efficacité de vos révisions, prévenez l'épuisement cognitif et m
 
 ### 3. Mode « Indice » — Caviardage structuré du verso
 - **Activation directe par minuterie** : réglez simplement **Afficher l'indice après** (*X* s) pour afficher la charpente de la carte avec le texte caviardé sans retourner la carte (`0` = désactivé).
-- **Configuration par type de note (clic droit)** : choisissez champ par champ ce qui est *affiché*, *caviardé* ou *masqué*, ainsi que les règles de temps associées (prioritaires sur les options de paquet et sauvegardées dans `user_files/config.json` pour survivre aux mises à jour).
+- **Configuration par type de note (menu central & clic droit)** : sélectionnez n'importe quel type de note / modèle de carte directement depuis `Outils > Alerte Fatigue > Paramètres...` (ou par clic droit en révision) pour choisir champ par champ ce qui est *affiché*, *caviardé* ou *masqué*, et ajuster si besoin des minuteries dédiées (sauvegardées dans `user_files/config.json` pour survivre aux mises à jour).
+- **Contrôle global prioritaire** : la bascule `Outils > Alerte Fatigue > Activer l'indice caviardé` (ou la case correspondante dans les paramètres centraux) désactive ou réactive globalement le caviardage sur tous les types de cartes ; modifier une minuterie dans le menu central l'applique immédiatement à l'ensemble des cartes.
 - **Aide progressive** : option pour afficher la **1re lettre** de chaque ligne caviardée, séparateur visuel « Indice », et retournement complet automatique via **Afficher la réponse après** (*Y* s).
 
 ![Aperçu du Mode Indice (verso caviardé avec 1re lettre)](docs/images/hint_mode_preview.png)

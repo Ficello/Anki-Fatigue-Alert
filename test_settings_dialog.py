@@ -1632,5 +1632,136 @@ def test_hint_notetype_rule_ankicollab_suffix_matching():
     assert updated["auto_reveal_sec"] == 30
 
 
+def test_global_hint_disable_overrides_per_notetype_hint_enabled():
+    """Global sfm_hint_enabled=False must disable hints on all card types, even with per-notetype hint_enabled=True."""
+    cfg = dict(
+        DEFAULTS,
+        sfm_enabled=True,
+        sfm_hint_enabled=False,
+        sfm_hint_sec=0,
+        sfm_auto_reveal_sec=25,
+        sfm_hint_notetype_rules={
+            "Basique-EDN-Picat-8b691 (AnkiCollab) :: Carte 1": {
+                "fields": {"Recto": "hidden", "Verso": "redacted"},
+                "show_first_letter": False,
+                "show_divider": False,
+                "hint_enabled": True,
+                "alert_question_sec": 0,
+                "hint_sec": 0,
+                "auto_reveal_sec": 25,
+            }
+        },
+    )
+    card = _make_card(queue=2, ctype=2, cid=601)
+    card.note = lambda: SimpleNamespace(
+        note_type=lambda: {"name": "Basique-EDN-Picat-8b691 (AnkiCollab)", "flds": [{"name": "Recto"}, {"name": "Verso"}]}
+    )
+    card.template = lambda: {"name": "Carte 1", "qfmt": "{{Recto}}", "afmt": "{{Verso}}"}
+
+    with patch.object(sf, "get_config", return_value=cfg), patch.object(sf, "mw", None):
+        params = sf.get_sfm_config_for_card(card)
+    assert params["hint_enabled"] is False
+
+    # set_question_timeouts must NOT show redacted hint when global hint is disabled
+    shown = []
+    reviewer = SimpleNamespace(
+        state="question",
+        card=card,
+        web=SimpleNamespace(eval=lambda _c: None, update=lambda: None),
+        bottom=SimpleNamespace(web=SimpleNamespace(eval=lambda _c: None)),
+    )
+    with patch.object(sf, "get_config", return_value=cfg), \
+         patch.object(sf, "mw", None), \
+         patch.object(sf, "show_redacted_hint", side_effect=lambda r: (shown.append(r), True)[1]):
+        sf.set_question_timeouts(reviewer)
+    assert shown == []
+
+    # When global sfm_hint_enabled=True, per-notetype hint_enabled=False still disables that specific card type
+    cfg["sfm_hint_enabled"] = True
+    cfg["sfm_hint_notetype_rules"]["Basique-EDN-Picat-8b691 (AnkiCollab) :: Carte 1"]["hint_enabled"] = False
+    with patch.object(sf, "get_config", return_value=cfg), patch.object(sf, "mw", None):
+        params_opt_out = sf.get_sfm_config_for_card(card)
+    assert params_opt_out["hint_enabled"] is False
+
+
+def test_central_settings_propagates_changed_timings_and_exposes_notetype_selector():
+    """Changing global timers in central settings clears matching per-notetype overrides while keeping field rules."""
+    initial = dict(
+        DEFAULTS,
+        sfm_enabled=True,
+        sfm_hint_enabled=True,
+        sfm_alert_question_sec=0,
+        sfm_hint_sec=0,
+        sfm_auto_reveal_sec=25,
+        sfm_hint_notetype_rules={
+            "Basique-EDN :: Carte 1": {
+                "fields": {"Recto": "hidden", "Verso": "redacted"},
+                "show_first_letter": False,
+                "show_divider": False,
+                "hint_enabled": True,
+                "alert_question_sec": 55,
+                "hint_sec": 0,
+                "auto_reveal_sec": 30,
+                "red_alert_question_sec": None,
+                "red_hint_sec": None,
+                "red_auto_reveal_sec": None,
+            }
+        },
+    )
+    dlg = _make_dialog(initial)
+    assert dlg.combo_hint_notetype.count() >= 1
+    assert dlg.btn_configure_notetype.isEnabled() is True
+    assert dlg.btn_reset_all_notetype_timings.isHidden() is False
+
+    # Change only hint_sec and auto_reveal_sec in central menu -> alert_question_sec (55) stays preserved
+    dlg.spin_hint_sec.setValue(4)
+    dlg.spin_auto_reveal.setValue(22)
+
+    saved = []
+    with patch.object(sd, "get_config", return_value=dict(initial)), \
+         patch.object(sd, "save_config", side_effect=saved.append):
+        dlg._save()
+
+    assert len(saved) == 1
+    rule = saved[0]["sfm_hint_notetype_rules"]["Basique-EDN :: Carte 1"]
+    assert rule["fields"] == {"Recto": "hidden", "Verso": "redacted"}
+    assert rule["hint_sec"] is None
+    assert rule["auto_reveal_sec"] is None
+    assert rule["alert_question_sec"] == 55
+
+    # Reset all per-card-type timings button clears remaining overrides while keeping fields
+    state = dict(saved[0])
+    with patch.object(sd, "get_config", return_value=state), \
+         patch.object(sd, "save_config", side_effect=lambda c: state.update(c)):
+        dlg._clear_all_notetype_timings()
+    assert state["sfm_hint_notetype_rules"]["Basique-EDN :: Carte 1"]["alert_question_sec"] is None
+    assert state["sfm_hint_notetype_rules"]["Basique-EDN :: Carte 1"]["fields"] == {"Recto": "hidden", "Verso": "redacted"}
+    assert dlg.btn_reset_all_notetype_timings.isHidden() is True
+
+
+def test_hint_config_dialog_untouched_timings_do_not_lock_overrides_and_global_off_notice():
+    """Editing only fields in HintConfigDialog must NOT write timing overrides; global off shows warning."""
+    import Anki_EDN_Fatigue_Alert.hint_config_dialog as hcd
+
+    cfg_off = dict(DEFAULTS, sfm_hint_enabled=False, sfm_alert_question_sec=0, sfm_hint_sec=5, sfm_auto_reveal_sec=25)
+    saved_calls = []
+
+    with patch.object(hcd, "get_hint_notetype_rule", return_value={"fields": {"Recto": "hidden", "Verso": "redacted"}, "show_first_letter": False, "show_divider": False, "hint_enabled": None, "alert_question_sec": None, "hint_sec": None, "auto_reveal_sec": None}), \
+         patch.object(hcd, "get_sfm_config_for_card", return_value={"card_mode": "green", "hint_enabled": False, "alert_question_sec": 0, "hint_sec": 5, "auto_reveal_sec": 25}), \
+         patch.object(hcd, "get_config", return_value=cfg_off), \
+         patch.object(hcd, "is_dark_theme", return_value=False), \
+         patch.object(hcd, "update_hint_notetype_rule", side_effect=lambda *a, **kw: saved_calls.append((a, kw))):
+        dlg = hcd.HintConfigDialog(None, None, "Basique-EDN", ["Recto", "Verso"], ["Recto"], card=None, template_name="Carte 1")
+        assert dlg.lbl_global_hint_warn.isHidden() is False
+        assert dlg.chk_hint_enabled.isChecked() is True
+        dlg.chk_first_letter.setChecked(True)
+        dlg._save()
+
+    assert len(saved_calls) == 1
+    assert saved_calls[0][1]["timing_updates"] is None
+    assert saved_calls[0][1]["show_first_letter"] is True
+
+
+
 
 

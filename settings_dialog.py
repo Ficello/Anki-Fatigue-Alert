@@ -10,7 +10,14 @@ from aqt.qt import (
     QScrollArea, QMessageBox, QWidget, QSizePolicy, QEvent,
     QKeySequence, QShortcut, Qt, QFont
 )
-from .config import get_config, save_config, DEFAULTS
+from .config import (
+    DEFAULTS,
+    clear_hint_timing_overrides,
+    count_hint_timing_overrides,
+    get_config,
+    get_hint_notetype_rule,
+    save_config,
+)
 from .logger import log
 from .i18n import tr
 
@@ -498,6 +505,57 @@ class FatigueSettingsDialog(QDialog):
         grid.addWidget(self.card_sfm_opts, 0, 1)
         sfm_section.addLayout(grid)
 
+        # Bottom Card: Per-card-type Hint Mode settings
+        self.card_hint_notetypes, nt_body = self._create_card_box(
+            tr("sfm_nt_section_title"),
+            tr("sfm_nt_section_sub"),
+        )
+
+        nt_row = QHBoxLayout()
+        nt_row.setSpacing(10)
+
+        self.combo_hint_notetype = QComboBox()
+        self.combo_hint_notetype.setObjectName("comboHintNotetype")
+        self.combo_hint_notetype.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self.combo_hint_notetype.currentIndexChanged.connect(lambda _idx: self._update_selected_notetype_summary())
+        nt_row.addWidget(self.combo_hint_notetype, 1)
+
+        self.btn_configure_notetype = QPushButton(tr("sfm_nt_btn_configure"))
+        self.btn_configure_notetype.setObjectName("btnSecondary")
+        self.btn_configure_notetype.setToolTip(tr("sfm_nt_btn_configure_tip"))
+        self.btn_configure_notetype.clicked.connect(self._open_selected_notetype_dialog)
+        nt_row.addWidget(self.btn_configure_notetype)
+
+        nt_body.addLayout(nt_row)
+
+        nt_meta_row = QHBoxLayout()
+        nt_meta_row.setSpacing(10)
+
+        self.lbl_notetype_rule_summary = QLabel("")
+        self.lbl_notetype_rule_summary.setObjectName("cardSub")
+        self.lbl_notetype_rule_summary.setWordWrap(True)
+        nt_meta_row.addWidget(self.lbl_notetype_rule_summary, 1)
+
+        self.btn_reset_all_notetype_timings = QPushButton(tr("sfm_nt_btn_reset_timings"))
+        self.btn_reset_all_notetype_timings.setObjectName("btnReset")
+        self.btn_reset_all_notetype_timings.setToolTip(tr("sfm_nt_btn_reset_timings_tip"))
+        self.btn_reset_all_notetype_timings.clicked.connect(self._clear_all_notetype_timings)
+        nt_meta_row.addWidget(self.btn_reset_all_notetype_timings)
+
+        nt_body.addLayout(nt_meta_row)
+
+        sfm_section.addWidget(self.card_hint_notetypes)
+
+        self._initial_global_timings = {
+            "sfm_alert_question_sec": self.spin_alert_question.value(),
+            "sfm_hint_sec": self.spin_hint_sec.value(),
+            "sfm_auto_reveal_sec": self.spin_auto_reveal.value(),
+            "sfm_red_alert_question_sec": self.spin_red_alert_question.value(),
+            "sfm_red_hint_sec": self.spin_red_hint_sec.value(),
+            "sfm_red_auto_reveal_sec": self.spin_red_auto_reveal.value(),
+        }
+        self._populate_hint_notetypes(cfg)
+
         layout.addLayout(sfm_section)
         layout.addStretch()
         return tab
@@ -822,6 +880,144 @@ class FatigueSettingsDialog(QDialog):
         self.chk_auto_skip.setEnabled(sfm_on and has_action)
 
     # ------------------------------------------------------------------
+    # Per-card-type Hint Mode management
+    # ------------------------------------------------------------------
+    def _populate_hint_notetypes(self, cfg: dict | None = None):
+        from .speed_focus import (
+            get_card_notetype_metadata,
+            get_card_template_name,
+            list_available_card_templates,
+        )
+        from .config import _canonical_notetype_name
+
+        source_cfg = cfg if cfg is not None else get_config()
+        entries = list_available_card_templates(source_cfg)
+
+        active_key = None
+        try:
+            from aqt import mw
+            if mw and getattr(mw, "state", None) == "review":
+                reviewer = getattr(mw, "reviewer", None)
+                card = getattr(reviewer, "card", None) if reviewer else None
+                if card is not None:
+                    act_nt, _, _ = get_card_notetype_metadata(card)
+                    act_tmpl = get_card_template_name(card)
+                    if act_nt:
+                        active_key = (_canonical_notetype_name(act_nt), act_tmpl)
+        except Exception:
+            pass
+
+        self.combo_hint_notetype.blockSignals(True)
+        self.combo_hint_notetype.clear()
+        select_idx = 0
+        for idx, entry in enumerate(entries):
+            nt_name = entry["notetype"]
+            tmpl_name = entry["template"]
+            label = f"{nt_name} — {tmpl_name}" if tmpl_name else nt_name
+            self.combo_hint_notetype.addItem(label, entry)
+            if active_key and (_canonical_notetype_name(nt_name), tmpl_name) == active_key:
+                select_idx = idx
+
+        has_entries = len(entries) > 0
+        if not has_entries:
+            self.combo_hint_notetype.addItem(tr("sfm_nt_none_available"), None)
+        else:
+            self.combo_hint_notetype.setCurrentIndex(select_idx)
+        self.combo_hint_notetype.setEnabled(has_entries)
+        self.btn_configure_notetype.setEnabled(has_entries)
+        self.combo_hint_notetype.blockSignals(False)
+
+        self._update_selected_notetype_summary(source_cfg)
+
+    def _update_selected_notetype_summary(self, cfg: dict | None = None):
+        source_cfg = cfg if cfg is not None else get_config()
+        override_count = count_hint_timing_overrides(source_cfg)
+        self.btn_reset_all_notetype_timings.setVisible(override_count > 0)
+
+        entry = self.combo_hint_notetype.currentData()
+        if not isinstance(entry, dict):
+            self.lbl_notetype_rule_summary.setText("")
+            return
+
+        rule = get_hint_notetype_rule(
+            entry["notetype"],
+            cfg=source_cfg,
+            template_name=entry.get("template", ""),
+            front_fields=entry.get("front_fields") or None,
+        )
+        parts = []
+        if rule.get("hint_enabled") is False:
+            parts.append(tr("sfm_nt_summary_disabled"))
+
+        timing_bits = []
+        unit_s = tr("unit_seconds")
+        if rule.get("alert_question_sec") is not None:
+            timing_bits.append(f"{tr('sfm_lbl_alert_question').rstrip(' :')} {rule['alert_question_sec']} {unit_s}")
+        if rule.get("hint_sec") is not None:
+            h_txt = tr("sfm_hint_immediate") if rule["hint_sec"] == 0 else f"{rule['hint_sec']} {unit_s}"
+            timing_bits.append(f"{tr('sfm_label_hint')} {h_txt}")
+        if rule.get("auto_reveal_sec") is not None:
+            timing_bits.append(f"{tr('sfm_label_reveal')} {rule['auto_reveal_sec']} {unit_s}")
+
+        if timing_bits:
+            parts.append(tr("sfm_nt_summary_custom", details=", ".join(timing_bits)))
+        else:
+            parts.append(tr("sfm_nt_summary_global"))
+
+        if override_count > 0:
+            parts.append(tr("sfm_nt_summary_overrides_count", count=override_count))
+
+        self.lbl_notetype_rule_summary.setText("  ·  ".join(parts))
+
+    def _open_selected_notetype_dialog(self):
+        entry = self.combo_hint_notetype.currentData()
+        if not isinstance(entry, dict):
+            return
+
+        from .config import _canonical_notetype_name
+        from .hint_config_dialog import HintConfigDialog
+        from .speed_focus import get_card_notetype_metadata, get_card_template_name
+
+        reviewer = None
+        card = None
+        try:
+            from aqt import mw
+            if mw and getattr(mw, "state", None) == "review":
+                rev = getattr(mw, "reviewer", None)
+                rev_card = getattr(rev, "card", None) if rev else None
+                if rev_card is not None:
+                    rev_nt, _, _ = get_card_notetype_metadata(rev_card)
+                    rev_tmpl = get_card_template_name(rev_card)
+                    if (
+                        _canonical_notetype_name(rev_nt) == _canonical_notetype_name(entry["notetype"])
+                        and rev_tmpl == entry.get("template", "")
+                    ):
+                        reviewer = rev
+                        card = rev_card
+        except Exception:
+            pass
+
+        dlg = HintConfigDialog(
+            self,
+            reviewer,
+            entry["notetype"],
+            entry.get("field_names", []),
+            entry.get("front_fields", []),
+            card=card,
+            template_name=entry.get("template", ""),
+        )
+        if dlg.exec():
+            self._update_selected_notetype_summary(get_config())
+
+    def _clear_all_notetype_timings(self):
+        cfg = get_config()
+        cleared = clear_hint_timing_overrides(cfg)
+        if cleared > 0:
+            save_config(cfg)
+            log(f"Settings: cleared per-card-type timing overrides on {cleared} rule(s).")
+        self._update_selected_notetype_summary(cfg)
+
+    # ------------------------------------------------------------------
     # Theme & Stylesheet
     # ------------------------------------------------------------------
     def changeEvent(self, event):
@@ -976,17 +1172,22 @@ class FatigueSettingsDialog(QDialog):
             QPushButton#btnSave:hover {{
                 background-color: {c['accent_hover']};
             }}
-            QPushButton#btnCancel {{
+            QPushButton#btnCancel, QPushButton#btnSecondary {{
                 background-color: {c['btn_cancel_bg']};
                 color: {c['btn_cancel_text']};
                 border: 1px solid {c['btn_cancel_border']};
                 border-radius: 6px;
-                padding: 7px 15px;
+                padding: 6px 14px;
                 font-size: 12px;
+                font-weight: 600;
             }}
-            QPushButton#btnCancel:hover {{
+            QPushButton#btnCancel:hover, QPushButton#btnSecondary:hover {{
                 background-color: {c['btn_cancel_hover']};
                 color: {c['text']};
+            }}
+            QPushButton#btnSecondary:disabled {{
+                color: {c['text_disabled']};
+                border-color: {c['border']};
             }}
             QPushButton#btnReset {{
                 background-color: transparent;
@@ -1060,6 +1261,24 @@ class FatigueSettingsDialog(QDialog):
         cfg["sfm_hotkey_show_hint"] = (raw_hint_hk.lower() if len(raw_hint_hk) == 1 else raw_hint_hk) or "c"
         cfg["sfm_stop_on_typing"] = self.chk_stop_on_typing.isChecked()
         cfg["sfm_use_deck_conf_overrides"] = self.chk_use_deck_conf.isChecked()
+
+        # Propagate global timing changes made in the central menu by clearing
+        # matching per-card-type overrides so the new global values take effect immediately.
+        global_to_rule = (
+            ("sfm_alert_question_sec", "alert_question_sec"),
+            ("sfm_hint_sec", "hint_sec"),
+            ("sfm_auto_reveal_sec", "auto_reveal_sec"),
+            ("sfm_red_alert_question_sec", "red_alert_question_sec"),
+            ("sfm_red_hint_sec", "red_hint_sec"),
+            ("sfm_red_auto_reveal_sec", "red_auto_reveal_sec"),
+        )
+        changed_rule_keys = [
+            rule_key
+            for global_key, rule_key in global_to_rule
+            if cfg[global_key] != self._initial_global_timings.get(global_key)
+        ]
+        if changed_rule_keys:
+            clear_hint_timing_overrides(cfg, keys=changed_rule_keys)
 
         save_config(cfg)
         log("Settings: saved by user.")

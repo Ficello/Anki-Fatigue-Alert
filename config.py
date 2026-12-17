@@ -69,10 +69,10 @@ DEFAULTS = {
             },
             "show_first_letter": False,
             "show_divider": False,
-            "hint_enabled": True,
-            "alert_question_sec": 10,
-            "hint_sec": 0,
-            "auto_reveal_sec": 20,
+            "hint_enabled": None,
+            "alert_question_sec": None,
+            "hint_sec": None,
+            "auto_reveal_sec": None,
             "red_alert_question_sec": None,
             "red_hint_sec": None,
             "red_auto_reveal_sec": None,
@@ -92,10 +92,10 @@ DEFAULTS = {
             },
             "show_first_letter": False,
             "show_divider": False,
-            "hint_enabled": True,
-            "alert_question_sec": 10,
-            "hint_sec": 0,
-            "auto_reveal_sec": 20,
+            "hint_enabled": None,
+            "alert_question_sec": None,
+            "hint_sec": None,
+            "auto_reveal_sec": None,
             "red_alert_question_sec": None,
             "red_hint_sec": None,
             "red_auto_reveal_sec": None,
@@ -137,10 +137,10 @@ DEFAULTS = {
             },
             "show_first_letter": False,
             "show_divider": False,
-            "hint_enabled": True,
-            "alert_question_sec": 55,
-            "hint_sec": 0,
-            "auto_reveal_sec": 30,
+            "hint_enabled": None,
+            "alert_question_sec": None,
+            "hint_sec": None,
+            "auto_reveal_sec": None,
             "red_alert_question_sec": None,
             "red_hint_sec": None,
             "red_auto_reveal_sec": None,
@@ -161,10 +161,10 @@ DEFAULTS = {
             },
             "show_first_letter": False,
             "show_divider": False,
-            "hint_enabled": True,
-            "alert_question_sec": 0,
-            "hint_sec": 1,
-            "auto_reveal_sec": 25,
+            "hint_enabled": None,
+            "alert_question_sec": None,
+            "hint_sec": None,
+            "auto_reveal_sec": None,
             "red_alert_question_sec": None,
             "red_hint_sec": None,
             "red_auto_reveal_sec": None,
@@ -184,10 +184,10 @@ DEFAULTS = {
             },
             "show_first_letter": False,
             "show_divider": False,
-            "hint_enabled": True,
-            "alert_question_sec": 0,
-            "hint_sec": 0,
-            "auto_reveal_sec": 25,
+            "hint_enabled": None,
+            "alert_question_sec": None,
+            "hint_sec": None,
+            "auto_reveal_sec": None,
             "red_alert_question_sec": None,
             "red_hint_sec": None,
             "red_auto_reveal_sec": None,
@@ -208,10 +208,10 @@ DEFAULTS = {
             },
             "show_first_letter": False,
             "show_divider": False,
-            "hint_enabled": True,
-            "alert_question_sec": 0,
-            "hint_sec": 0,
-            "auto_reveal_sec": 25,
+            "hint_enabled": None,
+            "alert_question_sec": None,
+            "hint_sec": None,
+            "auto_reveal_sec": None,
             "red_alert_question_sec": None,
             "red_hint_sec": None,
             "red_auto_reveal_sec": None,
@@ -231,10 +231,10 @@ DEFAULTS = {
             },
             "show_first_letter": False,
             "show_divider": False,
-            "hint_enabled": True,
-            "alert_question_sec": 55,
-            "hint_sec": 0,
-            "auto_reveal_sec": 30,
+            "hint_enabled": None,
+            "alert_question_sec": None,
+            "hint_sec": None,
+            "auto_reveal_sec": None,
             "red_alert_question_sec": None,
             "red_hint_sec": None,
             "red_auto_reveal_sec": None,
@@ -561,6 +561,48 @@ def update_hint_notetype_rule(
     config["sfm_hint_notetype_rules"] = rules
     save_config(config)
     return _normalize_hint_rule(rule)
+
+
+def count_hint_timing_overrides(cfg: dict | None = None) -> int:
+    """Count how many per-card-type rules define at least one custom timing override."""
+    source_cfg = cfg if cfg is not None else get_config()
+    rules = source_cfg.get("sfm_hint_notetype_rules")
+    if not isinstance(rules, dict):
+        return 0
+    count = 0
+    for v in rules.values():
+        if isinstance(v, dict) and any(v.get(k) is not None for k in _NT_TIMING_KEYS):
+            count += 1
+    return count
+
+
+def clear_hint_timing_overrides(
+    cfg: dict,
+    keys: tuple[str, ...] | list[str] | None = None,
+) -> int:
+    """Clear per-card-type timing overrides (in-place on cfg) while keeping field/display rules."""
+    rules = cfg.get("sfm_hint_notetype_rules")
+    if not isinstance(rules, dict):
+        return 0
+    target_keys = tuple(k for k in (keys if keys is not None else _NT_TIMING_KEYS) if k in _NT_TIMING_KEYS)
+    if not target_keys:
+        return 0
+    cleared = 0
+    new_rules = {}
+    for rk, rv in rules.items():
+        if not isinstance(rv, dict):
+            continue
+        norm = _normalize_hint_rule(rv)
+        changed = False
+        for tk in target_keys:
+            if norm.get(tk) is not None:
+                norm[tk] = None
+                changed = True
+        if changed:
+            cleared += 1
+        new_rules[str(rk)] = norm
+    cfg["sfm_hint_notetype_rules"] = new_rules
+    return cleared
 
 
 def get_config() -> dict:
